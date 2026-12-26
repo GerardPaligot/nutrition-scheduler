@@ -8,6 +8,7 @@ This application lets one household plan its lunches and dinners, schedule cooki
 | --- | --- |
 | [Architecture](.agents/doc/architecture.md) | You change code, the database, the API, or the Compose services. It says where a change belongs and which rules the code must respect. |
 | [Quality checks](.agents/doc/quality-checks.md) | You choose the checks for a change, add a test, or need to know what a check proves. |
+| [Deployment](.agents/doc/deployment.md) | You release the application to the VPS, check it, roll it back, or restore its data. |
 | [Roadmap](.agents/doc/roadmap.md) | You choose the next work, or need to know whether a feature is delivered. |
 | [Project scope](PROJECT_SCOPE.md) | You add or change behavior that a user can see. It defines the product rules and the acceptance checks. |
 | [README](README.md) | You set up the application locally or configure it for production. |
@@ -22,7 +23,7 @@ This application lets one household plan its lunches and dinners, schedule cooki
 | `ops/` | nginx configuration, smoke test, and production configuration check |
 | `compose.yaml`, `compose.prod.yaml` | Services, and the changes to them for production |
 | `MILESTONE_*.md` | Detailed design of each delivered product step |
-| `.agents/doc/` | Architecture, quality checks, and roadmap |
+| `.agents/doc/` | Architecture, quality checks, deployment, and roadmap |
 
 ## Main commands
 
