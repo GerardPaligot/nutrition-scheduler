@@ -16,17 +16,16 @@ import Shopping from '../components/Shopping.astro';
     <header class="app-header">
       <div class="container topbar">
         <a class="brand" href="/">Family meal planner</a>
-        <button id="sign-out" class="secondary" hidden>Sign out</button>
       </div>
     </header>
     <main class="container">
       <p id="notice" class="notice" role="status" hidden></p>
-      <section id="sign-in-view" class="login card" hidden>
-        <h1>Sign in</h1>
-        <form id="sign-in">
-          <label>Username<input name="username" autocomplete="username" required /></label>
-          <label>Password<input name="password" type="password" autocomplete="current-password" required /></label>
-          <button type="submit">Sign in</button>
+      <section id="pair-view" class="login card" hidden>
+        <h1>Pair this device</h1>
+        <p>On the computer that manages the planner, open Household and choose Pair a device. You do this once per device.</p>
+        <form id="pair">
+          <label>Pairing key<input name="key" placeholder="XXXXX-XXXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" required /></label>
+          <button type="submit">Pair device</button>
         </form>
       </section>
       <section id="app-view" hidden>
@@ -104,6 +103,17 @@ import Shopping from '../components/Shopping.astro';
             <button type="submit">Add member</button>
             <button type="button" id="cancel-member" class="secondary" hidden>Cancel</button>
           </form>
+        </section>
+        <section id="devices-view" class="card" hidden>
+          <div class="section-heading">
+            <h2>Devices</h2>
+            <button type="button" id="add-device" class="secondary">Pair a device</button>
+          </div>
+          <div id="pairing-key-view" role="status" hidden>
+            <p>Open the planner on the other device and enter <strong id="pairing-key"></strong>. The key works once, until <span id="pairing-key-expiry"></span>.</p>
+          </div>
+          <ul id="device-list" class="item-list"></ul>
+          <p class="muted">Remove a device that you no longer use or have lost.</p>
         </section>
       </section>
     </main>

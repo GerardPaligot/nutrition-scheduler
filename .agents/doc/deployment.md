@@ -50,15 +50,15 @@ The first release has no `current` commit, so skip step 4. It also has no earlie
 
 After the containers start, complete these steps once, before you check the release:
 
-1. Create the household and its two accounts. Replace the example names.
+1. Activate the prepared route from the VPS workspace. Follow the runbook there, and check that the other applications still work.
+2. Create the household. Replace the example name.
 
    ```sh
-   ssh -t "$target" "docker exec -it nutrition-prod-backend-1 /app/bin/nutrition-scheduler provision 'My household' alex sam"
+   ssh "$target" "docker exec nutrition-prod-backend-1 /app/bin/nutrition-scheduler provision 'My household'"
    ```
 
-   Enter each password at its prompt. A password has 12 to 256 characters. Keep `-t` and `-it`, because they hide what you type. Never put a password in the command. The command refuses to run again after the household exists.
-
-2. Activate the prepared route from the VPS workspace. Follow the runbook there, and check that the other applications still work.
+3. Within ten minutes, open the printed link on the computer that will manage the other devices, and choose **Pair device**. The link works once. Do not share it, because it gives access to the planner.
+4. On that computer, open **Household** and choose **Pair a device**. Enter the key on the other device. Repeat for each device.
 
 ## Check a release
 
@@ -74,14 +74,22 @@ After the containers start, complete these steps once, before you check the rele
    ssh "$target" "docker ps --filter label=com.docker.compose.project=nutrition-prod --format '{{.Names}} {{.Ports}}'"
    ```
 
-3. Open the private address on two devices, and sign in with a different account on each one.
+3. Open the private address on two paired devices.
 4. Save a recipe on one device, then reload the recipes on the other device. The recipe must appear.
 5. Open the planner, cooking, and shopping screens.
 
 After the first release and after each change to the route, also make these checks:
 
-- In the browser developer tools, check that the session cookie is marked `Secure` and `HttpOnly`.
+- In the browser developer tools, check that the `nutrition_device` cookie is marked `Secure` and `HttpOnly`.
 - Open the private address from a network that is not allowed. The application must not load.
+
+## Replace the managing device
+
+Print a new link, and open it on the new managing device within ten minutes. Then remove the lost device on the **Household** screen.
+
+```sh
+ssh "$target" docker exec nutrition-prod-backend-1 /app/bin/nutrition-scheduler manager-key
+```
 
 ## Roll back
 
@@ -117,7 +125,7 @@ Each release saves the `postgres` volume before it starts the new containers. Th
 
 The backups are in `~/security-backups/` on the VPS, in folders named `nutrition-prod-<UTC time>-<commit>`. The commit is the release that was about to start, so the folder holds the data from just before that release.
 
-The backups contain household data and password hashes, so keep them on the VPS. They do not protect against the loss of the VPS itself. `vps-app` never deletes them.
+The backups contain household data, so keep them on the VPS. They do not protect against the loss of the VPS itself. `vps-app` never deletes them.
 
 ## Test a backup
 

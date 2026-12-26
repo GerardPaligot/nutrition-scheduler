@@ -41,7 +41,7 @@ The `backend` and `frontend` jobs also run on each push to `main`. They save the
 - **Working directory:** `backend/`
 - **Prerequisites:** JDK 17. A later Java version can start Gradle, but the build compiles and tests with a JDK 17 toolchain and does not download one.
 
-The tests cover validation, date ranges, portion and quantity calculations, password hashing, and the session cookie settings.
+The tests cover validation, date ranges, portion and quantity calculations, pairing keys, device names, and the device cookie settings.
 
 They do not cover SQL, migrations, or HTTP routes. The task excludes every test tagged `postgres`, so a pass says nothing about the integration tests.
 
@@ -63,7 +63,7 @@ TEST_DATABASE_URL=jdbc:postgresql://127.0.0.1:5433/postgres TEST_DATABASE_USER=p
 docker stop nutrition-test-db
 ```
 
-Each test creates a schema, applies all the Flyway migrations to it, and drops it at the end. The tests send requests to the Ktor application in process. They cover sign-in, separation between households, transactions, rejection of stale edits, and shopping list queries.
+Each test creates a schema, applies all the Flyway migrations to it, and drops it at the end. The tests send requests to the Ktor application in process. They cover pairing, separation between households, transactions, rejection of stale edits, and shopping list queries.
 
 They do not cover nginx, the Docker images, the frontend, or the migration of a database that already contains data.
 
@@ -98,13 +98,13 @@ They do not cover the modules that update the page, such as `planner.ts` and `re
   - `curl` and `openssl`
   - A free port 18080, or another port in `SMOKE_PORT`
 
-The script builds the images and starts an isolated Compose project with its own database and accounts. Playwright then runs `frontend/tests/*.spec.ts` through nginx, Ktor, and PostgreSQL. The script restarts the backend and the database, then runs the tests that check saved data. In the first run, Playwright reports those restart tests as skipped.
+The script builds the images and starts an isolated Compose project with its own database. It pairs a managing device, which gives each test a new pairing key. Playwright then runs `frontend/tests/*.spec.ts` through nginx, Ktor, and PostgreSQL. The script restarts the backend and the database, then runs the tests that check saved data. In the first run, Playwright reports those restart tests as skipped.
 
 When it exits, the script removes its containers, network, and database volume. It does not remove the two images that it built, named `nutrition-smoke-<id>-backend` and `nutrition-smoke-<id>-frontend`.
 
 The script uses `HOUSEHOLD_TIMEZONE` from `.env` if you set it there. If the value is not a valid timezone, the backend exits at startup and the smoke test fails. The script sets its own values for the other variables that Compose reads.
 
-The smoke test does not cover HTTPS, secure cookies, your other `.env` values, browsers other than Chromium or Chrome, or an upgrade of existing data. It does not compare screenshots, so look at any visual change yourself. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, and `SMOKE_SHOPPING_SCREENSHOT` to an absolute file path.
+The smoke test does not cover HTTPS, secure cookies, your other `.env` values, browsers other than Chromium or Chrome, or an upgrade of existing data. It does not compare screenshots, so look at any visual change yourself. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_DEVICES_SCREENSHOT`, `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, and `SMOKE_SHOPPING_SCREENSHOT` to an absolute file path.
 
 ## Where to add a test
 

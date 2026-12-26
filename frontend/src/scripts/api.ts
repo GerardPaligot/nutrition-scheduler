@@ -1,7 +1,19 @@
 export interface Session {
-  username: string;
   householdName: string;
+  managesDevices: boolean;
   csrfToken: string;
+}
+
+export interface PairedDevice {
+  id: number;
+  name: string;
+  pairedAt: number;
+  current: boolean;
+}
+
+export interface PairingKey {
+  key: string;
+  expiresAt: number;
 }
 
 export type MemberRole = 'ADULT' | 'CHILD';

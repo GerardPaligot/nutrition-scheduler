@@ -1,5 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test';
-import { firstUser, secondUser, signIn } from './fixtures';
+import { pairDevice } from './fixtures';
 
 const bolognese = [
   ['Pasta', '800', 'G'],
@@ -26,7 +26,7 @@ async function addRecipe(page: Page, name: string, lines: readonly (readonly [st
 }
 
 test('save and reopen all bolognese quantities and ordered preparation steps', async ({ page }) => {
-  await signIn(page, firstUser);
+  await pairDevice(page);
   const name = process.env.SMOKE_RECIPE_NAME ?? `Spaghetti bolognese ${Date.now()}`;
   await addRecipe(page, name, bolognese);
   await page.getByRole('button', { name: 'Add ingredient', exact: true }).click();
@@ -60,8 +60,8 @@ test('save and reopen all bolognese quantities and ordered preparation steps', a
 test('a phone-sized and desktop session share recipe edits and reject stale saves', async ({ browser, baseURL }) => {
   const phone = await browser.newPage({ baseURL, ...devices['Pixel 7'] });
   const desktop = await browser.newPage({ baseURL });
-  await signIn(phone, firstUser);
-  await signIn(desktop, secondUser);
+  await pairDevice(phone);
+  await pairDevice(desktop);
 
   const name = `Shared recipe ${Date.now()}`;
   await addRecipe(phone, name, [['onion', ',5', 'COUNT']]);
@@ -102,7 +102,7 @@ test('saved bolognese survives a restart', {
   annotation: { type: 'scenario', description: 'Run after the main suite creates a recipe and both services restart.' },
 }, async ({ page }) => {
   test.skip(!process.env.SMOKE_RESTART_CHECK, 'Run explicitly after the service restart.');
-  await signIn(page, secondUser);
+  await pairDevice(page);
   const recipeName = process.env.SMOKE_RECIPE_NAME;
   if (!recipeName) throw new Error('Set SMOKE_RECIPE_NAME to the name saved before the restart.');
   await page.getByRole('link', { name: recipeName, exact: true }).click();

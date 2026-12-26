@@ -18,7 +18,7 @@ The Astro development server replaces nginx when you run `npm run dev`. It proxi
 
 ### Backend startup
 
-[`Main.kt`](../../backend/src/main/kotlin/nutrition/Main.kt) opens a HikariCP pool of five connections and runs the Flyway migrations. It then starts the server. With the `provision` argument, it creates the household and its two accounts, then exits without starting the server.
+[`Main.kt`](../../backend/src/main/kotlin/nutrition/Main.kt) opens a HikariCP pool of five connections and runs the Flyway migrations. It then starts the server. With the `provision` argument, it creates the household, prints a pairing link for the device that manages the others, and exits without starting the server. With `manager-key`, it prints a new link for an existing household.
 
 ### Environment variables read by the backend
 
@@ -29,7 +29,7 @@ The Astro development server replaces nginx when you run `npm run dev`. It proxi
 | `DATABASE_URL` | Required | JDBC URL of the PostgreSQL database. |
 | `DATABASE_USER` | Required | Database user. |
 | `DATABASE_PASSWORD` | Required | Database password. |
-| `APP_ORIGIN` | Required by the server, not read by `provision` | Exact browser origin that may write. An `https` origin also makes the session cookie `Secure`. |
+| `APP_ORIGIN` | Required | Exact browser origin that may write. An `https` origin also makes the device cookie `Secure`. Pairing links use it too. |
 | `HOUSEHOLD_TIMEZONE` | `Europe/Paris` | Timezone that determines today's date and the current week. |
 | `BACKEND_HOST` | `0.0.0.0` | Address the server binds to. |
 | `PORT` | `8081` | Port the server listens on. |
@@ -43,7 +43,7 @@ The backend is one Kotlin package, with one file per feature. A feature file hol
 | File in `backend/src/main/kotlin/nutrition/` | Responsibility |
 | --- | --- |
 | [`Main.kt`](../../backend/src/main/kotlin/nutrition/Main.kt) | Startup, configuration, JSON and error handling, `/api/health`, and registration of the feature routes. |
-| [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt) | Households, accounts, sessions, password hashing, and `provision`. It serves `/api/session` and defines helpers that the other files share: `requireHousehold`, `Database.query`, and `ApiError`. |
+| [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt) | Households, paired devices, pairing keys, `provision`, and `manager-key`. It serves `/api/session`, `/api/pair`, and `/api/devices`, and defines helpers that the other files share: `requireHousehold`, `Database.query`, and `ApiError`. |
 | [`Members.kt`](../../backend/src/main/kotlin/nutrition/Members.kt) | Household members under `/api/members`. It also defines the shared helpers `requiredName`, `resourceId`, and `missing`. |
 | [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) | Recipes and the ingredient catalog under `/api/recipes` and `/api/ingredients`. It also builds the recipe snapshot of a cooked batch and loads recipes for the shopping list. |
 | [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt) | Weekly meals, diners, and links from meals to batches under `/api/planner`. `PlannerCalendar` determines today's date and the start of a week. |
@@ -55,7 +55,7 @@ The backend is one Kotlin package, with one file per feature. A feature file hol
 
 ## Frontend
 
-[`index.astro`](../../frontend/src/pages/index.astro) is the only page. It contains the markup for sign-in, recipes, and household members, and it includes one component for each other screen. The scripts load household data in the browser and show or hide the sections. Routes are URL fragments, such as `#planner/2026-01-05`.
+[`index.astro`](../../frontend/src/pages/index.astro) is the only page. It contains the markup for pairing, recipes, household members, and devices, and it includes one component for each other screen. The scripts load household data in the browser and show or hide the sections. Routes are URL fragments, such as `#planner/2026-01-05`.
 
 | Component in `frontend/src/components/` | Markup |
 | --- | --- |
@@ -72,7 +72,7 @@ Put logic that does not need the DOM in a model module.
 
 | File | Role | Responsibility |
 | --- | --- | --- |
-| [`main.ts`](../../frontend/src/scripts/main.ts) | Screen | Session state, sign-in and sign-out, fragment routing, notices, and the household members screen. |
+| [`main.ts`](../../frontend/src/scripts/main.ts) | Screen | Session state, pairing, fragment routing, notices, and the household members screen. |
 | [`recipes.ts`](../../frontend/src/scripts/recipes.ts) | Screen | Recipe list, detail, and editor. |
 | [`planner.ts`](../../frontend/src/scripts/planner.ts) | Screen | Weekly plan and meal editor. |
 | [`cooking.ts`](../../frontend/src/scripts/cooking.ts) | Screen | Cooking schedule, batch edits, and the form that marks a batch cooked. |
@@ -81,7 +81,8 @@ Put logic that does not need the DOM in a model module.
 | [`planner-model.ts`](../../frontend/src/scripts/planner-model.ts) | Model | Meal types, date arithmetic and labels, diner groups, and the default portion count. |
 | [`batch-model.ts`](../../frontend/src/scripts/batch-model.ts) | Model | Batch types, the batches offered to a meal, and portion labels and warnings. |
 | [`shopping-model.ts`](../../frontend/src/scripts/shopping-model.ts) | Model | Shopping list types, range validation, and routes. |
-| [`api.ts`](../../frontend/src/scripts/api.ts) | API client | `fetch` wrapper that sends the CSRF token and turns error responses into `ApiError`. It also defines the session and member types. |
+| [`devices.ts`](../../frontend/src/scripts/devices.ts) | Screen | List of paired devices, pairing keys, and device removal. |
+| [`api.ts`](../../frontend/src/scripts/api.ts) | API client | `fetch` wrapper that sends the CSRF token and turns error responses into `ApiError`. It also defines the session, device, and member types. |
 
 `main.ts` passes each screen script a `current()` function. It returns `false` after the user changes route or session. Check it after each `await`, before you update the DOM.
 
@@ -89,8 +90,9 @@ Put logic that does not need the DOM in a model module.
 
 The tables are defined by the [migrations](../../backend/src/main/resources/db/migration/).
 
-- A **household** has accounts, members, ingredients, recipes, meal assignments, and cooking batches. An account signs in. A member eats meals. The two are not linked.
-- An **account** has sessions. The database stores a hash of the session token and the session's CSRF token.
+- A **household** has devices, pairing keys, members, ingredients, recipes, meal assignments, and cooking batches. A device opens the planner. A member eats meals. The two are not linked.
+- A **device** is a browser that used a pairing key. The database stores a hash of its token, and its CSRF token. It stays paired until a managing device removes it, or until its cookie is 400 days old. Each page load renews the cookie.
+- A **pairing key** works once, for ten minutes. The database stores only its hash. A key from `provision` or `manager-key` pairs a managing device, which can pair and remove others. A key from the **Household** screen pairs a device that cannot.
 - A **recipe** has ordered ingredient lines and ordered steps. Each line refers to an ingredient in the household catalog. The catalog identifies an ingredient by its lowercase, Unicode-normalized name.
 - A **meal assignment** has a date, a slot, and one or more members as diners. It refers to either a recipe or a batch, never both. A check constraint in [`V6__cooking_batches.sql`](../../backend/src/main/resources/db/migration/V6__cooking_batches.sql) enforces this rule.
 - A **cooking batch** can supply several meal assignments. It refers to a recipe while it is planned, and holds a snapshot after it is cooked.
@@ -115,19 +117,19 @@ The backend reports a shortage when meals use more portions than the batch yield
 
 ## Rules for changes
 
-### Scope household data to the signed-in household
+### Scope household data to the household of the device
 
 Call `requireHousehold` in [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt) first in every route that reads or writes household data. Filter each query by the `householdId` it returns, and never accept a household ID from the client. `recipeScope` in [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) and `mealScope` in [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt) show the pattern.
 
 Some statements filter only by a record ID, such as the update in `bumpBatchVersions`. They run after a query in the same transaction has checked the household. Composite foreign keys, such as those in [`V5__meal_assignments.sql`](../../backend/src/main/resources/db/migration/V5__meal_assignments.sql), also prevent links between households.
 
-Only `/api/health` and sign-in do not call `requireHousehold`.
+Only `/api/health` and `/api/pair` do not call `requireHousehold`. The routes under `/api/devices` call it through `requireManager`.
 
 ### Check the origin and the CSRF token on writes
 
-Pass `write = true` to `requireHousehold` in every route that changes data. In [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt), this option requires the `Origin` header to equal `APP_ORIGIN` and the `X-CSRF-Token` header to equal the session's token. The backend returns 403 if either check fails.
+Pass `write = true` to `requireHousehold` in every route that changes data. In [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt), this option requires the `Origin` header to equal `APP_ORIGIN` and the `X-CSRF-Token` header to equal the device's CSRF token. The backend returns 403 if either check fails.
 
-Sign-in checks only the origin, because no session exists yet. In the frontend, pass the session's `csrfToken` to `api` in [`api.ts`](../../frontend/src/scripts/api.ts) for each write.
+Pairing checks only the origin and the key, because the device has no CSRF token yet. In the frontend, pass the session's `csrfToken` to `api` in [`api.ts`](../../frontend/src/scripts/api.ts) for each write.
 
 ### Reject stale updates
 
