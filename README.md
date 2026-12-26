@@ -22,6 +22,8 @@ The local example binds the web entry point to loopback. Set `HOUSEHOLD_TIMEZONE
 
 `vps-app` releases one Git commit of this repository. `vps-app.json` lists the files to send, the Compose files, and the volume to back up. `compose.prod.yaml` changes `compose.yaml` for production. It publishes no port, and a private reverse proxy reaches the frontend through an internal ingress network.
 
+To release, check, roll back, or restore the application, follow the [deployment guide](.agents/doc/deployment.md).
+
 Set these variables in the `.env` file of the `vps-app` state folder. A release stops if one is missing.
 
 | Variable | Value |

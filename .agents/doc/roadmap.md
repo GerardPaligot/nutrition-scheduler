@@ -31,11 +31,7 @@ The [shopping list rules](../../PROJECT_SCOPE.md#shopping-list) and the [milesto
 
 The VPS deployment remains to be done. The app currently runs in a local Docker Compose environment. The deployment has no date, and its order relative to step 5 is not decided.
 
-These issues track the deployment:
-
-- [Make the application releasable with `vps-app` (#6)](https://github.com/GerardPaligot/nutrition-scheduler/issues/6)
-- [Approve the application and prepare its private route (#7)](https://github.com/GerardPaligot/nutrition-scheduler/issues/7)
-- [Release the application and document the process (#8)](https://github.com/GerardPaligot/nutrition-scheduler/issues/8), which is blocked by #6 and #7
+The [deployment guide](deployment.md) explains how to release the application. The first release is tracked by [Release the application and document the process (#8)](https://github.com/GerardPaligot/nutrition-scheduler/issues/8). It needs the maintainer's approval.
 
 ## Outside the first release
 
