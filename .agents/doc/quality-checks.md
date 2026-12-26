@@ -1,0 +1,109 @@
+# Quality checks
+
+Use this reference to choose the checks for a change and to see what each check proves. For first-time setup, see [Run the tests](../../README.md#run-the-tests) in the README.
+
+Gradle skips a test task that already passed if the code has not changed, and reports it as `UP-TO-DATE`. It does so even if you point `integrationTest` at another database. Add `--rerun` to make the tests run again.
+
+## Checks to run for each type of change
+
+Run every check marked "Yes". Run the others when the condition applies.
+
+| Change | `./gradlew test` | `./gradlew integrationTest` | `npm run check` | `npm test` | `./ops/smoke.sh` |
+| --- | --- | --- | --- | --- | --- |
+| Backend logic | Yes | If the code reads or writes the database | No | No | If a user can see the result |
+| Database or API | Yes | Yes | If you edit TypeScript | If you edit TypeScript | Yes |
+| Frontend logic | No | No | Yes | Yes | If the code calls the API or changes the page |
+| User interface | No | No | Yes | Yes | Yes |
+| Compose or nginx, including the Dockerfiles and `ops/smoke.sh` | No | No | No | No | Yes |
+| Documentation only | No | No | No | No | No |
+
+For a documentation change, run any command that you add or edit, and open any link that you add or edit.
+
+If a change matches several rows, run the checks from all of them. If you cannot run a check, say so in the pull request and give the reason.
+
+## Backend unit tests
+
+- **Command:** `./gradlew test`
+- **Working directory:** `backend/`
+- **Prerequisites:** JDK 17. A later Java version can start Gradle, but the build compiles and tests with a JDK 17 toolchain and does not download one.
+
+The tests cover validation, date ranges, portion and quantity calculations, password hashing, and the session cookie settings.
+
+They do not cover SQL, migrations, or HTTP routes. The task excludes every test tagged `postgres`, so a pass says nothing about the integration tests.
+
+## PostgreSQL integration tests
+
+- **Command:** `./gradlew integrationTest`
+- **Working directory:** `backend/`
+- **Prerequisites:** JDK 17, a running PostgreSQL server, and these environment variables:
+  - `TEST_DATABASE_URL` is a PostgreSQL JDBC URL. Every test fails if it is missing.
+  - `TEST_DATABASE_USER` is an account that can create a schema in that database.
+  - `TEST_DATABASE_PASSWORD` is the password for that account.
+
+If you have no PostgreSQL server for tests, start a disposable one with Docker. Compose uses PostgreSQL 17, so use the same version. Run these commands from `backend/`:
+
+```sh
+docker run --detach --rm --name nutrition-test-db --env POSTGRES_PASSWORD=test --publish 127.0.0.1:5433:5432 postgres:17
+until docker exec nutrition-test-db pg_isready --host 127.0.0.1 --username postgres; do sleep 1; done
+TEST_DATABASE_URL=jdbc:postgresql://127.0.0.1:5433/postgres TEST_DATABASE_USER=postgres TEST_DATABASE_PASSWORD=test ./gradlew integrationTest --rerun
+docker stop nutrition-test-db
+```
+
+Each test creates a schema, applies all the Flyway migrations to it, and drops it at the end. The tests send requests to the Ktor application in process. They cover sign-in, separation between households, transactions, rejection of stale edits, and shopping list queries.
+
+They do not cover nginx, the Docker images, the frontend, or the migration of a database that already contains data.
+
+## Frontend type check
+
+- **Command:** `npm run check`
+- **Working directory:** `frontend/`
+- **Prerequisites:** Node 24 or later, and `npm ci`
+
+The command runs `tsc --noEmit` on the `.ts` files in `src/` and `tests/`, and on the `.ts` files directly in `frontend/`.
+
+It does not check the contents of `.astro` files. A type error in the frontmatter of `index.astro` passes both this check and `npm run build`.
+
+## Frontend unit tests
+
+- **Command:** `npm test`
+- **Working directory:** `frontend/`
+- **Prerequisites:** Node 24 or later, and `npm ci`
+
+Vitest runs `src/**/*.test.ts` in Node. The tests cover the API client with a fake `fetch`, and the `*-model.ts` modules.
+
+They do not cover the modules that update the page, such as `planner.ts` and `recipes.ts`. They do not check types, render `.astro` files, or call the real API.
+
+## Full browser smoke test
+
+- **Command:** `./ops/smoke.sh`
+- **Working directory:** the repository root
+- **Prerequisites:**
+  - Docker with Compose, running
+  - Node 24 or later, and `npm --prefix frontend ci`
+  - A Playwright browser, from `npm --prefix frontend exec -- playwright install chromium`. To use an installed Chrome instead, set `SMOKE_BROWSER=chrome`.
+  - `curl` and `openssl`
+  - A free port 18080, or another port in `SMOKE_PORT`
+
+The script builds the images and starts an isolated Compose project with its own database and accounts. Playwright then runs `frontend/tests/*.spec.ts` through nginx, Ktor, and PostgreSQL. The script restarts the backend and the database, then runs the tests that check saved data. In the first run, Playwright reports those restart tests as skipped.
+
+When it exits, the script removes its containers, network, and database volume. It does not remove the two images that it built, named `nutrition-smoke-<id>-backend` and `nutrition-smoke-<id>-frontend`.
+
+The smoke test does not cover HTTPS, secure cookies, your `.env` values, browsers other than Chromium or Chrome, or an upgrade of existing data. It does not compare screenshots, so look at any visual change yourself. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, and `SMOKE_SHOPPING_SCREENSHOT` to an absolute file path.
+
+## Where to add a test
+
+| What you want to test | Location | Notes |
+| --- | --- | --- |
+| Backend logic without a database | `backend/src/test/kotlin/nutrition/` | Add to the test file for that area, such as `PlannerTest.kt`. |
+| SQL, migrations, or API routes | `backend/src/test/kotlin/nutrition/` | Add to `PostgresIntegrationTest.kt`. A new class needs `@Tag("postgres")`, or `./gradlew test` runs it. |
+| Frontend logic without a page | `frontend/src/scripts/*.test.ts` | Put the test beside the module that it tests. |
+| A user flow in the browser | `frontend/tests/*.spec.ts` | Files run in parallel against one shared household, so use names and dates that no other test uses. |
+
+To check data after the restart, include `survives a restart` in the test name. Skip the test unless `SMOKE_RESTART_CHECK` is set, as `recipes.spec.ts` does.
+
+## Current gaps
+
+- There is no CI workflow. Checks run only when someone runs them.
+- There is no configured linter or formatter.
+- `./gradlew test` excludes the PostgreSQL tests. Run `./gradlew integrationTest` separately.
+- `tsc --noEmit` does not check the contents of `.astro` files.
