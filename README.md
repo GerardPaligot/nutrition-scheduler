@@ -2,6 +2,8 @@
 
 A private meal planner for one household. The app covers private sign-in, household members, a shared recipe library, weekly meal planning, cooking batches, and shopping lists. See the [project scope](PROJECT_SCOPE.md) and the [shopping list milestone](MILESTONE_04.md).
 
+To change the code, start with the [agent and contributor guide](AGENTS.md). The [roadmap](.agents/doc/roadmap.md) shows what is delivered and what comes next.
+
 ## Run locally with Docker
 
 1. Copy `.env.example` to `.env` and set `DATABASE_PASSWORD` to a local database password.

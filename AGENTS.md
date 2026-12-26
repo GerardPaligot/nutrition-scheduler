@@ -1,0 +1,45 @@
+# Agent and contributor guide
+
+This application lets one household plan its lunches and dinners, schedule cooking batches, and generate a shopping list. It is private to that household. Both parents edit the same data from their own devices.
+
+## Find the right document
+
+| Document | Read it when |
+| --- | --- |
+| [Architecture](.agents/doc/architecture.md) | You change code, the database, the API, or the Compose services. It says where a change belongs and which rules the code must respect. |
+| [Quality checks](.agents/doc/quality-checks.md) | You choose the checks for a change, add a test, or need to know what a check proves. |
+| [Roadmap](.agents/doc/roadmap.md) | You choose the next work, or need to know whether a feature is delivered. |
+| [Project scope](PROJECT_SCOPE.md) | You add or change behavior that a user can see. It defines the product rules and the acceptance checks. |
+| [README](README.md) | You set up the application locally or configure it for production. |
+| [`write-spec` skill](.claude/skills/write-spec/SKILL.md) | You create a GitHub issue. |
+
+## Repository layout
+
+| Path | Content |
+| --- | --- |
+| `backend/` | Kotlin API with Ktor, and the PostgreSQL migrations |
+| `frontend/` | Astro page, TypeScript code, and the browser tests |
+| `ops/` | nginx configuration, smoke test, and production configuration check |
+| `compose.yaml`, `compose.prod.yaml` | Services, and the changes to them for production |
+| `MILESTONE_*.md` | Detailed design of each delivered product step |
+| `.agents/doc/` | Architecture, quality checks, and roadmap |
+
+## Main commands
+
+Run these commands from the repository root. The README lists the [tools to install](README.md#run-the-tests) and the [first-time setup](README.md#run-locally-with-docker).
+
+| Goal | Command |
+| --- | --- |
+| Start the application | `docker compose up --build -d` |
+| Run the backend unit tests | `(cd backend && ./gradlew test)` |
+| Install the frontend dependencies | `npm --prefix frontend ci` |
+| Check the frontend types | `npm --prefix frontend run check` |
+| Run the frontend unit tests | `npm --prefix frontend test` |
+| Run the full browser smoke test | `./ops/smoke.sh` |
+
+## Rules for every change
+
+- Stay within the project scope. Ask the maintainer before you add behavior that it does not describe.
+- Run the checks that the quality checks document lists for your type of change. If you cannot run one, say so in the pull request and give the reason.
+- When a change makes a document wrong, correct the document in the same pull request.
+- Never commit secrets, personal data, or household details. The repository is public.
