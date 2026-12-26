@@ -88,7 +88,9 @@ The script builds the images and starts an isolated Compose project with its own
 
 When it exits, the script removes its containers, network, and database volume. It does not remove the two images that it built, named `nutrition-smoke-<id>-backend` and `nutrition-smoke-<id>-frontend`.
 
-The smoke test does not cover HTTPS, secure cookies, your `.env` values, browsers other than Chromium or Chrome, or an upgrade of existing data. It does not compare screenshots, so look at any visual change yourself. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, and `SMOKE_SHOPPING_SCREENSHOT` to an absolute file path.
+The script uses `HOUSEHOLD_TIMEZONE` from `.env` if you set it there. If the value is not a valid timezone, the backend exits at startup and the smoke test fails. The script sets its own values for the other variables that Compose reads.
+
+The smoke test does not cover HTTPS, secure cookies, your other `.env` values, browsers other than Chromium or Chrome, or an upgrade of existing data. It does not compare screenshots, so look at any visual change yourself. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, and `SMOKE_SHOPPING_SCREENSHOT` to an absolute file path.
 
 ## Where to add a test
 
