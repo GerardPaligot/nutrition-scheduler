@@ -21,6 +21,18 @@ For a documentation change, run any command that you add or edit, and open any l
 
 If a change matches several rows, run the checks from all of them. If you cannot run a check, say so in the pull request and give the reason.
 
+## Checks on pull requests
+
+`.github/workflows/checks.yml` runs when a pull request is opened or reopened, and on each new commit. A new commit cancels the run in progress. The pull request shows one result for each job:
+
+| Job | Commands |
+| --- | --- |
+| `backend` | `./gradlew build` and `./gradlew integrationTest`, with PostgreSQL 17 |
+| `frontend` | `npm ci`, `npm run check`, `npm test`, and `npm run build` |
+| `smoke` | `./ops/smoke.sh`, in Chromium |
+
+The `backend` job also fails if an integration test is skipped or if none ran. When a check fails, download its test reports from the artifacts of the workflow run. The `smoke` artifact contains the Playwright traces.
+
 ## Backend unit tests
 
 - **Command:** `./gradlew test`
@@ -105,7 +117,8 @@ To check data after the restart, include `survives a restart` in the test name. 
 
 ## Current gaps
 
-- There is no CI workflow. Checks run only when someone runs them.
+- CI does not run `./ops/check-production.mjs`.
+- A failed check on a pull request does not block the merge.
 - There is no configured linter or formatter.
 - `./gradlew test` excludes the PostgreSQL tests. Run `./gradlew integrationTest` separately.
 - `tsc --noEmit` does not check the contents of `.astro` files.
