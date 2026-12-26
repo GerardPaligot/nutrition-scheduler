@@ -39,7 +39,7 @@ services:
 
 networks:
   ingress:
-    name: nutrition-scheduler-ingress
+    name: nutrition-prod-ingress
     internal: true
     ipam:
       config:
