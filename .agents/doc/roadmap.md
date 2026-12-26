@@ -14,7 +14,7 @@ The steps follow the [implementation sequence](../../PROJECT_SCOPE.md#implementa
 | 4. Shopping list generation | Delivered | [Milestone 4](../../MILESTONE_04.md) |
 | 5. Shopping list edits | Next | Not written yet |
 
-"Delivered" means that the code is in the repository and that automated tests cover the step. It does not mean that the step is deployed.
+"Delivered" means that the code is in the repository and that automated tests cover the step. It does not mean that the running release includes the step.
 
 ## Next product step
 
@@ -27,11 +27,9 @@ Step 5 lets parents adjust the generated shopping list. It covers:
 
 The [shopping list rules](../../PROJECT_SCOPE.md#shopping-list) and the [milestone 4 boundary](../../MILESTONE_04.md#milestone-boundary) define the limits of this step.
 
-## Other remaining work
+## Deployment
 
-The VPS deployment remains to be done. The app currently runs in a local Docker Compose environment. The deployment has no date, and its order relative to step 5 is not decided.
-
-The [deployment guide](deployment.md) explains how to release the application. The first release is tracked by [Release the application and document the process (#8)](https://github.com/GerardPaligot/nutrition-scheduler/issues/8). It needs the maintainer's approval.
+The application runs on the household's VPS. The [deployment guide](deployment.md) explains how to release, check, roll back, and restore it.
 
 ## Outside the first release
 
