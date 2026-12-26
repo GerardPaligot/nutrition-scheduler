@@ -136,7 +136,7 @@ Recipes, meals, and batches have a `version` column. The client sends the versio
 - **Recipes and meals.** The `UPDATE` statement matches the version in its `WHERE` clause. See the `PUT` route in [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) and `checkMealWrite` in [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt).
 - **Batches.** `editPlannedBatch` in [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) locks the row, then compares the version.
 
-Deleting a meal or a batch also requires its version, as a query parameter. Meal writes increment the version of each batch they link or unlink, through `lockBatches` and `bumpBatchVersions`. A batch form that was open before the meal changed therefore gets a conflict.
+Deleting a meal or a batch also requires its version, as a query parameter. Every write to a meal in an existing batch increments the version of that batch, through `lockBatches` and `bumpBatchVersions`. This includes a change to the diners or portions that keeps the same batch. A move between batches increments both versions. A batch form that was open before the meal changed therefore gets a conflict.
 
 Members have no version, so the last save wins. A recipe edit does not change the version of its planned batches.
 
