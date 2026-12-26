@@ -1,0 +1,36 @@
+---
+import '../styles/shopping.css';
+---
+<section id="shopping-view" aria-labelledby="shopping-heading" hidden>
+  <h2 id="shopping-heading">Shopping list</h2>
+  <form id="shopping-range" class="card shopping-range">
+    <label>Start date<input name="start" type="date" min="0001-01-01" max="9999-12-31" required /></label>
+    <label>End date<input name="end" type="date" min="0001-01-01" max="9999-12-31" required /></label>
+    <div class="shopping-actions">
+      <button type="submit">Refresh list</button>
+      <a class="button secondary" href="#shopping">This week</a>
+    </div>
+    <p id="shopping-problem" class="notice" role="alert" hidden></p>
+  </form>
+  <div class="shopping-results">
+    <section class="card" aria-labelledby="required-heading">
+      <h3 id="required-heading">Ingredients required</h3>
+      <p id="shopping-empty" class="muted" hidden>No ingredients required for this date range.</p>
+      <table id="shopping-table" hidden>
+        <thead><tr><th scope="col">Ingredient</th><th scope="col">Required</th></tr></thead>
+        <tbody id="shopping-ingredients"></tbody>
+      </table>
+    </section>
+    <div class="shopping-notes">
+      <section id="shopping-unbatched-card" class="card" aria-labelledby="unbatched-heading" hidden>
+        <h3 id="unbatched-heading">Meals without a cooking batch</h3>
+        <p>Plan a cooking batch for these meals to include their ingredients.</p>
+        <ul id="shopping-unbatched"></ul>
+      </section>
+      <section id="shopping-batches-card" class="card" aria-labelledby="contributing-heading" hidden>
+        <h3 id="contributing-heading">Batches to cook</h3>
+        <ul id="shopping-batches"></ul>
+      </section>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,40 @@
+import type { IngredientLine } from './recipe-model';
+import type { MealAssignment } from './planner-model';
+
+export interface Batch {
+  id: number;
+  name: string;
+  recipeId: number | null;
+  cookDate: string;
+  fixedYield: number | null;
+  cookedYield: number | null;
+  version: number;
+  meals: MealAssignment[];
+  portions: { yield: number; allocated: number; unassigned: number; shortage: number };
+  preparedPortions: number | null;
+  snapshot: { name: string; basePortions: number; ingredients: IngredientLine[] } | null;
+}
+
+export interface CookingWeek {
+  weekStart: string;
+  today: string;
+  batches: Batch[];
+}
+
+export function cookingRoute(date: string, id?: number) {
+  return `cooking/${date}${id === undefined ? '' : `/${id}`}`;
+}
+
+export function batchChoices(batches: Batch[], recipeId: number, currentBatchId?: number | null) {
+  return batches.filter((batch) => (batch.recipeId !== null && batch.recipeId === recipeId) ||
+    (batch.cookedYield !== null && (batch.portions.unassigned > 0 || batch.id === currentBatchId)));
+
+}
+
+export function portionLabel(count: number) {
+  return `${count} ${count === 1 ? 'portion' : 'portions'}`;
+}
+
+export function batchWarning(batch: Batch) {
+  return batch.portions.shortage > 0 ? `Short by ${portionLabel(batch.portions.shortage)}` : '';
+}

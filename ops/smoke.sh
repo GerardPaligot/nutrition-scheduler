@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export APP_BIND_ADDRESS=127.0.0.1
+export APP_PORT="${SMOKE_PORT:-18080}"
+export APP_ORIGIN="http://127.0.0.1:$APP_PORT"
+export SMOKE_ORIGIN="$APP_ORIGIN"
+export DATABASE_PASSWORD="$(openssl rand -hex 24)"
+export SMOKE_PASSWORD="$(openssl rand -hex 24)"
+export SMOKE_HOUSEHOLD="Smoke household"
+export SMOKE_USER_ONE=parent-one
+export SMOKE_USER_TWO=parent-two
+unset SMOKE_RESTART_CHECK
+
+project="nutrition-smoke-$(openssl rand -hex 8)"
+export SMOKE_PLANNER_RUN="$project"
+export SMOKE_BATCH_RUN="$project"
+export SMOKE_SHOPPING_RUN="$project"
+export SMOKE_RECIPE_NAME="Spaghetti bolognese ($project)"
+compose=(docker compose -p "$project")
+
+cleanup() {
+    "${compose[@]}" down --volumes --remove-orphans
+}
+
+wait_for_app() {
+    for ((attempt = 0; attempt < 40; attempt++)); do
+        if curl --fail --silent "$APP_ORIGIN/api/health" >/dev/null; then
+            return
+        fi
+        sleep 1
+    done
+    "${compose[@]}" logs --tail 50 >&2
+    return 1
+}
+
+"${compose[@]}" config --quiet
+docker info --format '{{.ServerVersion}}' >/dev/null
+trap cleanup EXIT
+"${compose[@]}" up --build --detach
+wait_for_app
+printf '%s\n' "$SMOKE_PASSWORD" "$SMOKE_PASSWORD" |
+    "${compose[@]}" exec -T backend /app/bin/nutrition-scheduler provision "$SMOKE_HOUSEHOLD" "$SMOKE_USER_ONE" "$SMOKE_USER_TWO"
+
+npm --prefix frontend run smoke -- --reporter=line
+"${compose[@]}" stop backend
+"${compose[@]}" restart db
+for ((attempt = 0; attempt < 40; attempt++)); do
+    if "${compose[@]}" exec -T db pg_isready -U nutrition -d nutrition >/dev/null; then
+        break
+    fi
+    sleep 1
+done
+"${compose[@]}" exec -T db pg_isready -U nutrition -d nutrition
+"${compose[@]}" start backend
+wait_for_app
+SMOKE_RESTART_CHECK=1 npm --prefix frontend run smoke -- --reporter=line -g 'survives a restart'

@@ -1,0 +1,90 @@
+# Family meal planner
+
+## Goal
+
+Plan a household’s lunches and dinners for the week, see who is eating each dish and when to cook it, and generate a shopping list that reflects both the planned portions and the ingredients already available at home.
+
+The first release covers one household, its recipe library, a weekly planner, reusable cooking batches, and editable shopping lists. Nutrition tracking, a permanent pantry inventory, automated meal suggestions, and grocery ordering are outside this release.
+
+The frontend and backend will be hosted on the household’s VPS. Both parents can open and edit the same household data from separate devices. Access is private to the household.
+
+## Functional scope
+
+### Household and weekly planner
+
+- Set up the household members and identify adults and children. The planner offers Everyone, Parents, and Kids as shortcuts, alongside individual selection.
+- Plan lunches and dinners. A slot can be empty, contain a meal shared by the household, or contain multiple assignments for different diners. A meal can also be assigned to a single person.
+- Each assignment specifies the date, lunch or dinner, recipe, diners, and total portions. Start with one portion per selected diner and allow the total to be edited.
+- Count adult and child portions equally for ingredient scaling. Portions from a batch can be assigned to any combination of adults and children.
+- Edit or move one assignment independently of other assignments, including those served from the same batch.
+
+### Recipe library
+
+- Create and edit household recipes with a name, base portion yield, ingredient quantities and units, and ordered preparation instructions.
+- Use a shared ingredient identity across recipes so the shopping list can combine quantities for the same ingredient.
+- Scale each quantity by `batch portions ÷ recipe base portions`. Keep fractional quantities, such as half an onion, when calculating and combining ingredients.
+- Support count-based ingredients such as carrots, zucchini, onions, and diced vegetables. A count requires only a number.
+- Validate that the recipe yield and quantified ingredients are greater than zero. Convert compatible units, such as grams and kilograms. Keep incompatible units on separate lines unless a conversion for the ingredient is defined.
+
+### Cooking batches
+
+- A batch is one preparation of one recipe on a chosen cook date. It can supply a single meal or several lunches and dinners on different days, including across a week boundary.
+- Show the cook date, linked servings, and portions available. Flag a serving scheduled before its batch’s cook date.
+- Start with a batch size that follows the total assigned portions. Allow a fixed size when the household wants to prepare extras. A fixed batch keeps its planned size when assignments change, and any unassigned portions remain available for another meal.
+- Flag assignments that exceed the capacity of a fixed batch so the shortage is visible.
+- Store past batches independently of the saved recipe, with the recipe name and ingredient quantities used for the batch. Editing the saved recipe leaves the historical batch intact.
+
+### Shopping list
+
+- Generate a list for a selected range of cook dates. Count each batch in that range once, including all portions being prepared in that batch.
+- Sum scaled quantities for the same ingredient in compatible units. Show each line’s required quantity, amount already available at home, and quantity to buy.
+- Let the user enter an amount already available or choose **Have enough**. The quantity to buy is `max(required − already available, 0)`.
+- Save these edits with the shopping list. If the user changes the plan and refreshes the list, keep the amount already entered and recalculate the quantity to buy. **Have enough** credits the current required quantity, so additional demand can show up on a later refresh.
+
+## Technical components
+
+| Component | Responsibility |
+| --- | --- |
+| User interface | Household setup, recipe editor, weekly lunch and dinner view, batch controls, and shopping list editing. |
+| Backend and access | Serve the frontend’s requests, enforce private household access, validate changes, and make saved updates available across devices. |
+| Planning logic | Resolve diners, manage meal assignments and batch links, and calculate allocated and available portions. |
+| Ingredient calculations | Scale recipe quantities, convert compatible units, aggregate batch requirements, and apply shopping list adjustments. |
+| Persistence | Store shared household members, ingredients, recipes, meal assignments, batches, and shopping lists with their adjustments on the server. Preserve historical batch data independently of the recipe library. |
+
+The frontend and backend will run on the VPS. Choose the runtime, storage engine, and sign-in approach during technical design.
+
+## Implementation and validation sequence
+
+Complete each step through the normal application flow. Verify the calculation or validation rules where applicable and confirm saved changes survive reopening the application before moving on.
+
+The [first milestone plan](MILESTONE_01.md) covers household access and the recipe library. The [second milestone plan](MILESTONE_02.md) covers weekly meal assignments. The [third milestone plan](MILESTONE_03.md) covers cooking batches and leftovers. The [fourth milestone plan](MILESTONE_04.md) covers shopping list generation.
+
+| Step | Deliverable | Acceptance checks |
+| --- | --- | --- |
+| 1. Household access and recipes | Set up private access and save household members, shared ingredients, and recipes. | Save the bolognese recipe from one device and reopen it from another. Confirm access requires authorization and the second device sees a saved edit. Verify the yield of 12, diced vegetables as a count of 3, and preparation steps once supplied. Reject a zero or negative base yield. |
+| 2. Weekly meal assignments | Plan and edit individual, group, and shared meals. | Assign different dishes to parents and children in the same slot, plan a solo lunch, and move one assignment without changing the other meals. |
+| 3. Cooking batches | Plan one-shot meals, shared batches, and extra portions. Preserve historical batches. | Link Monday and Wednesday to one batch. Moving Wednesday’s serving later keeps the batch linked. Flag a serving before the cook date and a fixed batch with insufficient portions. Removing a serving frees portions in a fixed batch and reduces demand in a batch sized from assignments. After the batch becomes historical, edit the saved recipe and confirm the original batch quantities remain available. |
+| 4. Shopping list generation | Calculate scaled quantities and combine ingredients. | A six-portion bolognese batch needs 400 g of pasta regardless of the diners’ ages. A 12-portion batch serving two meals contributes 800 g once. A separate 200 g pasta requirement brings the total to 1 kg. Keep incompatible units separate. |
+| 5. Shopping list edits | Save what’s on hand and recalculate purchases. | Enter 300 g of pasta already available against 800 g required and see 500 g to buy. Increase the requirement to 1 kg and see 700 g to buy after refreshing. Confirm **Have enough** sets the current purchase quantity to zero and additional demand can reappear. |
+
+## Reference recipe
+
+Spaghetti bolognese has a base yield of 12 portions. The original batch served six adults and six children.
+
+| Ingredient | Quantity |
+| --- | ---: |
+| Pasta | 800 g |
+| Carrots | 2 |
+| Zucchini | 2 |
+| Mushrooms | 300 g |
+| Tomato pulp | 400 g |
+| Onion | 1 |
+| Diced vegetables | 3 |
+| Salt | 8 g |
+| Pepper | 8 g |
+
+Preparation instructions are available from the recipe owner and can be entered in the recipe library.
+
+## Batch lifecycle proposal
+
+The [third milestone plan](MILESTONE_03.md) proposes making a batch historical when a parent marks it cooked. Planned batches would use the current recipe until that point.
