@@ -1,0 +1,47 @@
+# Production overrides for compose.yaml. vps-app sets VPS_APP_COMMIT. The other values come from .env in its state folder.
+# No published port: the private reverse proxy reaches the frontend on the internal ingress network only.
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: ["/tmp:noexec,nosuid,nodev,size=64m"]
+
+services:
+  db:
+    <<: *hardened
+    image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+    # The image starts as root by default, only to change the owner of its data. A new volume already has the right owner.
+    user: postgres
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=64m
+      - /var/run/postgresql:noexec,nosuid,nodev,size=1m
+
+  backend:
+    <<: *hardened
+    image: nutrition-scheduler-backend:${VPS_APP_COMMIT:?}
+    # The vps-app setup builds images on the host network.
+    build:
+      network: host
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN in .env to the public HTTPS origin}
+
+  frontend:
+    <<: *hardened
+    image: nutrition-scheduler-frontend:${VPS_APP_COMMIT:?}
+    build:
+      network: host
+    ports: !reset []
+    networks:
+      default:
+      ingress:
+        ipv4_address: ${INGRESS_FRONTEND_ADDRESS:?Set INGRESS_FRONTEND_ADDRESS in .env}
+
+networks:
+  ingress:
+    name: nutrition-scheduler-ingress
+    internal: true
+    ipam:
+      config:
+        - subnet: ${INGRESS_SUBNET:?Set INGRESS_SUBNET in .env}
+          gateway: ${INGRESS_GATEWAY:?Set INGRESS_GATEWAY in .env}

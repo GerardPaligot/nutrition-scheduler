@@ -16,6 +16,28 @@ A private meal planner for one household. The app covers private sign-in, househ
 
 The local example binds the web entry point to loopback. Set `HOUSEHOLD_TIMEZONE` in `.env` if your planner should use a timezone other than Europe/Paris. Set `APP_BIND_ADDRESS` and `APP_ORIGIN` to match the address you intend to test from a second device. Use the exact public HTTPS origin for VPS hosting so the app issues secure cookies. PostgreSQL data lives in the Compose volume.
 
+## Production configuration
+
+`vps-app` releases one Git commit of this repository. `vps-app.json` lists the files to send, the Compose files, and the volume to back up. `compose.prod.yaml` changes `compose.yaml` for production. It publishes no port, and a private reverse proxy reaches the frontend through an internal ingress network.
+
+Set these variables in the `.env` file of the `vps-app` state folder. A release stops if one is missing.
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_PASSWORD` | Password of the PostgreSQL account |
+| `APP_ORIGIN` | Exact public HTTPS origin, without a trailing slash |
+| `INGRESS_SUBNET` | Subnet of the ingress network, in CIDR notation |
+| `INGRESS_GATEWAY` | Gateway address in that subnet |
+| `INGRESS_FRONTEND_ADDRESS` | Fixed address of the frontend in that subnet |
+
+The three ingress values must match the `vps-app` approval of this application.
+
+Check the production configuration with Node 24 and Docker Compose. The command uses placeholder values and does not read your `.env` file.
+
+```sh
+./ops/check-production.mjs
+```
+
 ## Run the tests
 
 Use Java 17 or later, Node 24 or later with npm, and Docker Compose.

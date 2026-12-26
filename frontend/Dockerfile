@@ -6,6 +6,6 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM nginx:alpine
+FROM nginx/nginx-unprivileged:alpine
 COPY ops/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /source/dist/ /usr/share/nginx/html/
