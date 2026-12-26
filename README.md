@@ -18,7 +18,7 @@ The local example binds the web entry point to loopback. Set `HOUSEHOLD_TIMEZONE
 
 ## Run the tests
 
-Use Java 17 or later, Node 24 or later with npm, and Docker Compose.
+Use JDK 17, Node 24 or later with npm, and Docker Compose. See [Quality checks](.agents/doc/quality-checks.md) to choose the checks for a change and to see what each one covers.
 
 ```sh
 (cd backend && ./gradlew test)
