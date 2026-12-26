@@ -8,7 +8,8 @@ services:
     volumes:
       - postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "nutrition", "-d", "nutrition"]
+      # The temporary server of the first start listens on the socket only, so check over TCP.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "nutrition", "-d", "nutrition"]
       interval: 2s
       timeout: 2s
       retries: 15
@@ -23,6 +24,12 @@ services:
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}
       HOUSEHOLD_TIMEZONE: ${HOUSEHOLD_TIMEZONE:-Europe/Paris}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8081/api/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 60s
+      start_interval: 2s
     depends_on:
       db:
         condition: service_healthy
@@ -32,7 +39,13 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
     ports:
-      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:80"
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      start_interval: 1s
     depends_on:
       - backend
 

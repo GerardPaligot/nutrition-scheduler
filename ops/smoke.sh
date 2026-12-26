@@ -24,6 +24,10 @@ cleanup() {
     "${compose[@]}" down --volumes --remove-orphans
 }
 
+backend_address() {
+    docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$("${compose[@]}" ps --all --quiet backend)"
+}
+
 wait_for_app() {
     for ((attempt = 0; attempt < 40; attempt++)); do
         if curl --fail --silent "$APP_ORIGIN/api/health" >/dev/null; then
@@ -44,6 +48,7 @@ printf '%s\n' "$SMOKE_PASSWORD" "$SMOKE_PASSWORD" |
     "${compose[@]}" exec -T backend /app/bin/nutrition-scheduler provision "$SMOKE_HOUSEHOLD" "$SMOKE_USER_ONE" "$SMOKE_USER_TWO"
 
 npm --prefix frontend run smoke -- --reporter=line
+old_address="$(backend_address)"
 "${compose[@]}" stop backend
 "${compose[@]}" restart db
 for ((attempt = 0; attempt < 40; attempt++)); do
@@ -53,6 +58,13 @@ for ((attempt = 0; attempt < 40; attempt++)); do
     sleep 1
 done
 "${compose[@]}" exec -T db pg_isready -U nutrition -d nutrition
+# Another container takes the free address, so the backend gets a new one and nginx must look it up again.
+"${compose[@]}" run --detach --no-deps --entrypoint sleep frontend 600
 "${compose[@]}" start backend
+new_address="$(backend_address)"
+if [[ -z "$old_address" || -z "$new_address" || "$old_address" == "$new_address" ]]; then
+    echo "The backend must restart on another address: '$old_address' -> '$new_address'." >&2
+    exit 1
+fi
 wait_for_app
 SMOKE_RESTART_CHECK=1 npm --prefix frontend run smoke -- --reporter=line -g 'survives a restart'

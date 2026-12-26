@@ -1,0 +1,6 @@
+{
+  "app": "nutrition-scheduler",
+  "include": [".dockerignore", "backend", "frontend", "ops/nginx.conf", "compose.yaml", "compose.prod.yaml"],
+  "compose": ["compose.yaml", "compose.prod.yaml"],
+  "backup_volumes": ["postgres"]
+}
