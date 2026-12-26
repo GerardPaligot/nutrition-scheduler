@@ -1,14 +1,14 @@
 import { api, ApiError, type Session, type HouseholdMember } from './api';
+import { hideDevices, showDevices } from './devices';
 import { hideShopping, showShopping } from './shopping';
 import { hideCooking, showCooking } from './cooking';
 import { hidePlanner, showPlanner } from './planner';
 import { hideRecipeViews, showRecipeRoute } from './recipes';
 
 const notice = document.querySelector<HTMLElement>('#notice')!;
-const signInView = document.querySelector<HTMLElement>('#sign-in-view')!;
+const pairView = document.querySelector<HTMLElement>('#pair-view')!;
 const appView = document.querySelector<HTMLElement>('#app-view')!;
-const signIn = document.querySelector<HTMLFormElement>('#sign-in')!;
-const signOut = document.querySelector<HTMLButtonElement>('#sign-out')!;
+const pair = document.querySelector<HTMLFormElement>('#pair')!;
 let session: Session | undefined;
 let routeVersion = 0;
 const householdView = document.querySelector<HTMLElement>('#household-view')!;
@@ -30,9 +30,8 @@ function showNotice(message = '') {
 
 function showSession(next?: Session) {
   session = next;
-  signInView.hidden = Boolean(next);
+  pairView.hidden = Boolean(next);
   appView.hidden = !next;
-  signOut.hidden = !next;
   document.querySelector('#household-name')!.textContent = next?.householdName ?? '';
   clearMemberForm();
   memberList.replaceChildren();
@@ -63,6 +62,7 @@ function showRoute() {
   hidePlanner();
   hideCooking();
   hideShopping();
+  hideDevices();
   householdView.hidden = true;
   if (!currentSession) return;
   showNotice();
@@ -76,6 +76,9 @@ function showRoute() {
     memberList.replaceChildren();
     householdView.hidden = false;
     void loadMembers().catch(onError);
+    if (currentSession.managesDevices) {
+      void showDevices({ current, csrfToken: currentSession.csrfToken, showFault: onError }).catch(onError);
+    }
   } else if (section === 'shopping') {
     void showShopping(route, { current, navigate }).catch(onError);
   } else if (section === 'cooking') {
@@ -89,7 +92,20 @@ function showRoute() {
   }
 }
 
-window.addEventListener('hashchange', showRoute);
+window.addEventListener('hashchange', () => {
+  if (!offerPairing()) showRoute();
+});
+
+// The setup link holds a key. Take it out of the address, and let the user confirm, even on a paired device.
+function offerPairing() {
+  const key = location.hash.match(/^#pair\/([\w-]+)$/)?.[1];
+  if (!key) return false;
+  history.replaceState(null, '', location.pathname);
+  showSession();
+  showNotice();
+  pair.querySelector<HTMLInputElement>('[name=key]')!.value = key;
+  return true;
+}
 
 function clearMemberForm() {
   editingMember = undefined;
@@ -151,15 +167,14 @@ memberForm.addEventListener('submit', async (event) => {
   }
 });
 
-signIn.addEventListener('submit', async (event) => {
+pair.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const button = signIn.querySelector('button')!;
+  const button = pair.querySelector('button')!;
   button.disabled = true;
   showNotice();
   try {
-    const form = new FormData(signIn);
-    showSession(await api<Session>('/session', 'POST', Object.fromEntries(form)));
-    signIn.reset();
+    showSession(await api<Session>('/pair', 'POST', Object.fromEntries(new FormData(pair))));
+    pair.reset();
   } catch (error) {
     showNotice(messageFor(error));
   } finally {
@@ -167,21 +182,9 @@ signIn.addEventListener('submit', async (event) => {
   }
 });
 
-signOut.addEventListener('click', async () => {
-  signOut.disabled = true;
-  showNotice();
-  try {
-    await api('/session', 'DELETE', undefined, session?.csrfToken);
+if (!offerPairing()) {
+  api<Session>('/session').then(showSession).catch((error) => {
     showSession();
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 401) showSession();
-    else showNotice(messageFor(error));
-  } finally {
-    signOut.disabled = false;
-  }
-});
-
-api<Session>('/session').then(showSession).catch((error) => {
-  showSession();
-  if (!(error instanceof ApiError && error.status === 401)) showNotice(messageFor(error));
-});
+    if (!(error instanceof ApiError && error.status === 401)) showNotice(messageFor(error));
+  });
+}

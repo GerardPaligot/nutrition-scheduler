@@ -1,10 +1,10 @@
 import { devices, expect, test, type Page } from '@playwright/test';
-import { firstUser, household, secondUser, signIn } from './fixtures';
+import { household, pairDevice } from './fixtures';
 
 test('show an empty week and navigate across New Year on desktop and mobile', async ({ browser, baseURL }) => {
   for (const device of [{}, devices['Pixel 7']]) {
     const page = await browser.newPage({ baseURL, ...device });
-    await signIn(page, firstUser);
+    await pairDevice(page);
     await page.getByRole('link', { name: 'Planner', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Weekly plan' })).toBeVisible();
     await page.goto('/#planner/2026-12-28');
@@ -64,7 +64,7 @@ async function enterMeal(page: Page, day: string, meal: 'Lunch' | 'Dinner', reci
 }
 
 test('plan shared, separate and solo meals with automatic and manual portions', async ({ page, baseURL }) => {
-  await signIn(page, firstUser);
+  await pairDevice(page);
   const { adults, kids, bolognese, pasta } = await seedPlanner(page, baseURL!);
   await page.goto('/#planner/2030-01-07');
   const monday = 'Monday, Jan 7';
@@ -111,7 +111,7 @@ test('plan shared, separate and solo meals with automatic and manual portions', 
 });
 
 test('edit portions, move a meal to next week, and remove only one assignment', async ({ page, baseURL }) => {
-  await signIn(page, firstUser);
+  await pairDevice(page);
   const { adults, kids, bolognese, pasta } = await seedPlanner(page, baseURL!);
   await page.goto('/#planner/2030-01-14');
   const wednesday = 'Wednesday, Jan 16';
@@ -189,11 +189,11 @@ test('edit portions, move a meal to next week, and remove only one assignment', 
 const sharedWeek = '2030-01-28';
 const sharedDay = 'Monday, Jan 28';
 
-test('two accounts share the same week and a stale editor cannot overwrite a newer meal', async ({ browser, baseURL }) => {
+test('two devices share the same week and a stale editor cannot overwrite a newer meal', async ({ browser, baseURL }) => {
   const desktop = await browser.newPage({ baseURL });
   const phone = await browser.newPage({ baseURL, ...devices['Pixel 7'] });
-  await signIn(desktop, firstUser);
-  await signIn(phone, secondUser);
+  await pairDevice(desktop);
+  await pairDevice(phone);
   const { adults, bolognese } = await seedPlanner(desktop, baseURL!, process.env.SMOKE_PLANNER_RUN);
   await desktop.goto(`/#planner/${sharedWeek}`);
   await phone.goto(`/#planner/${sharedWeek}`);
@@ -233,7 +233,7 @@ test('saved weekly meal survives a restart', async ({ page }) => {
   test.skip(!process.env.SMOKE_RESTART_CHECK, 'Run explicitly after the service restart.');
   const tag = process.env.SMOKE_PLANNER_RUN;
   if (!tag) throw new Error('Set SMOKE_PLANNER_RUN to the tag used to save a meal before the restart.');
-  await signIn(page, secondUser);
+  await pairDevice(page);
   await page.goto(`/#planner/${sharedWeek}`);
   const assignment = slot(page, sharedDay, 'Lunch').getByRole('listitem').filter({ hasText: `Planner bolognese ${tag}` });
   await expect(assignment).toContainText('3 portions');

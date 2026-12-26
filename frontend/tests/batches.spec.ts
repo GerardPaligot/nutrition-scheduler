@@ -1,5 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test';
-import { firstUser, household, secondUser, signIn } from './fixtures';
+import { household, pairDevice } from './fixtures';
 
 async function seedBatch(page: Page, origin: string, tag = String(Date.now())) {
   await expect(page.getByRole('heading', { name: household })).toBeVisible();
@@ -39,7 +39,7 @@ async function addServing(
 }
 
 test('create a batch from a meal and link servings across weeks', async ({ page, baseURL }) => {
-  await signIn(page, firstUser);
+  await pairDevice(page);
   const { name, member } = await seedBatch(page, baseURL!);
   await page.goto('/#planner/2030-01-07');
   let editor = await addServing(page, 'Monday, Jan 7', name, member, '4', 'new');
@@ -84,7 +84,7 @@ test('create a batch from a meal and link servings across weeks', async ({ page,
 });
 
 test('track automatic and fixed yields and flag shortages and early servings', async ({ page, baseURL }) => {
-  await signIn(page, firstUser);
+  await pairDevice(page);
   const { name, member } = await seedBatch(page, baseURL!);
   await page.goto('/#planner/2030-02-04');
   let editor = await addServing(page, 'Monday, Feb 4', name, member, '4', 'new');
@@ -139,7 +139,7 @@ test('track automatic and fixed yields and flag shortages and early servings', a
 });
 
 test('a cooked batch preserves its ingredients and supplies leftovers without a library recipe', async ({ page, baseURL }) => {
-  await signIn(page, firstUser);
+  await pairDevice(page);
   const { name, member, headers, recipe } = await seedBatch(page, baseURL!);
   await page.goto('/#planner/2026-06-01');
   let editor = await addServing(page, 'Monday, Jun 1', name, member, '4', 'new');
@@ -191,8 +191,8 @@ test('a cooked batch preserves its ingredients and supplies leftovers without a 
 test('two parents share batch changes and an older form cannot change the new plan', async ({ browser, baseURL }) => {
   const desktop = await browser.newPage({ baseURL });
   const phone = await browser.newPage({ baseURL, ...devices['Pixel 7'] });
-  await signIn(desktop, firstUser);
-  await signIn(phone, secondUser);
+  await pairDevice(desktop);
+  await pairDevice(phone);
   const { name, member } = await seedBatch(desktop, baseURL!, process.env.SMOKE_BATCH_RUN);
   await desktop.goto('/#planner/2026-06-15');
   let editor = await addServing(desktop, 'Monday, Jun 15', name, member, '4', 'new');
@@ -234,7 +234,7 @@ test('cooked batch survives a restart with its servings', async ({ page }) => {
   test.skip(!process.env.SMOKE_RESTART_CHECK, 'Run explicitly after the service restart.');
   const tag = process.env.SMOKE_BATCH_RUN;
   if (!tag) throw new Error('Set SMOKE_BATCH_RUN to the tag used to create the batch.');
-  await signIn(page, secondUser);
+  await pairDevice(page);
   await page.goto('/#cooking/2026-06-15');
   const card = page.locator('.batch-card').filter({ hasText: `Batch bolognese ${tag}` });
   await card.getByText(`Batch bolognese ${tag} · Monday, Jun 15 · 5 portions`, { exact: true }).click();

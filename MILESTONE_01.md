@@ -2,6 +2,8 @@
 
 This milestone implements step 1 of the [project scope](PROJECT_SCOPE.md). It is complete when both parents can sign in separately, manage the same household and recipes, and verify that a recipe saved on one device can be opened and edited on another.
 
+Device pairing has since replaced the accounts and the sign-in that this plan describes. See the [architecture](.agents/doc/architecture.md#data-relationships).
+
 ## Proposed architecture
 
 | Component | Choice | Reason |
