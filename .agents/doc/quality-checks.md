@@ -33,6 +33,8 @@ If a change matches several rows, run the checks from all of them. If you cannot
 
 The `backend` job also fails if an integration test is skipped or if none ran. When a check fails, download its test reports from the artifacts of the workflow run. The `smoke` artifact contains the Playwright traces.
 
+The `backend` and `frontend` jobs also run on each push to `main`. They save the Gradle and npm caches there, so that every pull request can restore them.
+
 ## Backend unit tests
 
 - **Command:** `./gradlew test`

@@ -1,12 +1,16 @@
 name: Checks
 
-on: pull_request
+on:
+  pull_request:
+  # Pull requests can only restore the caches of their own runs and of main.
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -111,6 +115,7 @@ jobs:
           if-no-files-found: ignore
 
   smoke:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
