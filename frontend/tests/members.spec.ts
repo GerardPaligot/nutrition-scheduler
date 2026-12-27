@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { firstUser, secondUser, signIn } from './fixtures';
+import { chooseOption, pairDevice } from './fixtures';
 
 test('both parents see edits to adult and child diners', async ({ browser, baseURL }) => {
   const first = await browser.newPage({ baseURL });
   const second = await browser.newPage({ baseURL });
-  await signIn(first, firstUser);
-  await signIn(second, secondUser);
+  await pairDevice(first);
+  await pairDevice(second);
   await first.getByRole('link', { name: 'Household' }).click();
   await second.getByRole('link', { name: 'Household' }).click();
   const suffix = Date.now();
@@ -16,7 +16,7 @@ test('both parents see edits to adult and child diners', async ({ browser, baseU
   await first.getByRole('button', { name: 'Add member' }).click();
   await expect(first.getByRole('button', { name: `Edit ${adult}` })).toBeVisible();
   await first.getByLabel('Name', { exact: true }).fill(child);
-  await first.getByLabel('Role').selectOption('CHILD');
+  await chooseOption(first.getByRole('combobox', { name: 'Role' }), 'Child');
   await first.getByRole('button', { name: 'Add member' }).click();
   await expect(first.getByRole('button', { name: `Edit ${child}` })).toBeVisible();
 

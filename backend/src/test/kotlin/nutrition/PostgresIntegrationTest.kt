@@ -24,14 +24,13 @@ import kotlin.test.*
 @Tag("postgres")
 class PostgresIntegrationTest {
     private val origin = "http://localhost:8080"
-    private val secret = "integration-test-password"
 
     @Test
     fun `recipe writes are private transactional and protected against stale versions`() = withHouseholds { database ->
         testApplication {
             application { module(database, WebAccess(origin)) }
-            val (cookie, csrf) = login("main")
-            val (otherCookie, otherCsrf) = login("other")
+            val (cookie, csrf) = pair(database, "Main household")
+            val (otherCookie, otherCsrf) = pair(database, "Other household")
             val recipe = """{"name":"Bolognese","basePortions":12,"ingredients":[{"name":"Onion","quantity":"0.5"}],"steps":["First","Second"]}"""
             val saved = client.post("/api/recipes") {
                 writeHeaders(origin, cookie, csrf)
@@ -78,9 +77,9 @@ class PostgresIntegrationTest {
     fun `planner reads by week and accepts only one of two simultaneous edits`() = withHouseholds { database ->
         testApplication {
             application { module(database, WebAccess(origin)) }
-            val (cookie, csrf) = login("main")
-            val (partnerCookie, partnerCsrf) = login("partner")
-            val (otherCookie, otherCsrf) = login("other")
+            val (cookie, csrf) = pair(database, "Main household")
+            val (partnerCookie, partnerCsrf) = pair(database, "Main household")
+            val (otherCookie, otherCsrf) = pair(database, "Other household")
 
             suspend fun makeRecipe(account: String, token: String): Long {
                 val created = client.post("/api/recipes") {
@@ -159,9 +158,9 @@ class PostgresIntegrationTest {
     fun `batches isolate households and reject concurrent stale writes before cooking`() = withHouseholds { database ->
         testApplication {
             application { module(database, WebAccess(origin)) }
-            val (first, csrf) = login("main")
-            val (second, partnerCsrf) = login("partner")
-            val (foreign, otherCsrf) = login("other")
+            val (first, csrf) = pair(database, "Main household")
+            val (second, partnerCsrf) = pair(database, "Main household")
+            val (foreign, otherCsrf) = pair(database, "Other household")
 
             val recipe = client.post("/api/recipes") {
                 writeHeaders(origin, first, csrf)
@@ -236,7 +235,7 @@ class PostgresIntegrationTest {
         testApplication {
             val calendar = PlannerCalendar(clock = Clock.fixed(Instant.parse("2026-11-30T10:00:00Z"), ZoneOffset.UTC))
             application { module(database, WebAccess(origin), calendar) }
-            val (cookie, csrf) = login("main")
+            val (cookie, csrf) = pair(database, "Main household")
             val recipe = client.post("/api/recipes") {
                 writeHeaders(origin, cookie, csrf)
                 setBody("""{"name":"Bolognese","basePortions":12,"ingredients":[{"name":"Pasta","quantity":"800","unit":"G"}]}""")
@@ -303,26 +302,70 @@ class PostgresIntegrationTest {
             assertEquals("G", line.getValue("unit").jsonPrimitive.content)
             assertEquals("MASS", line.getValue("family").jsonPrimitive.content)
             assertTrue(line.getValue("ingredientId").jsonPrimitive.long > 0)
-            val (partner, _) = login("partner")
+            val (partner, _) = pair(database, "Main household")
             assertEquals(expected, shopping("?start=2026-11-30&end=2026-12-06", partner).jsonObject())
             val oneDay = shopping("?start=2026-12-06&end=2026-12-06", cookie).jsonObject()
             assertEquals(last, oneDay.getValue("batches").jsonArray.single().jsonObject.getValue("id").jsonPrimitive.long)
             assertEquals(HttpStatusCode.BadRequest, shopping("?start=2026-12-06&end=2026-11-30", cookie).status)
             assertEquals(HttpStatusCode.BadRequest, shopping("?start=2026-12-06", cookie).status)
             assertEquals(HttpStatusCode.Unauthorized, client.get("/api/shopping").status)
-            val (foreign, _) = login("other")
+            val (foreign, _) = pair(database, "Other household")
             assertTrue(shopping("", foreign).jsonObject().getValue("ingredients").jsonArray.isEmpty())
         }
     }
 
-    private suspend fun ApplicationTestBuilder.login(username: String): Pair<String, String> {
-        val response = client.post("/api/session") {
-            header(HttpHeaders.Origin, origin)
-            contentType(ContentType.Application.Json)
-            setBody("""{"username":"$username","password":"$secret"}""")
+    @Test
+    fun `pairing keys expire work once and only managers handle the devices of their household`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            suspend fun offer(name: String, manager: Boolean) = database.query { offerKey(householdId(name), manager).key }
+            suspend fun devices(cookie: String) = client.get("/api/devices") { header(HttpHeaders.Cookie, cookie) }
+            suspend fun remove(id: Long, cookie: String, csrf: String) =
+                client.delete("/api/devices/$id") { writeHeaders(origin, cookie, csrf) }.status
+
+            val raced = offer("Main household", manager = false)
+            val attempts = coroutineScope { awaitAll(async { usePairingKey(raced) }, async { usePairingKey(raced) }) }
+            assertEquals(setOf(HttpStatusCode.OK, HttpStatusCode.BadRequest), attempts.map { it.status }.toSet())
+            val expired = offer("Main household", manager = false)
+            database.query { exec("UPDATE pairing_keys SET expires_at = 0") }
+            assertEquals(HttpStatusCode.BadRequest, usePairingKey(expired).status)
+
+            val (manager, managerCsrf) = pair(database, "Main household", manager = true)
+            val (member, memberCsrf) = pair(database, "Main household")
+            val (foreign, foreignCsrf) = pair(database, "Other household", manager = true)
+            assertEquals(HttpStatusCode.Forbidden, devices(member).status)
+            assertEquals(HttpStatusCode.Forbidden, client.post("/api/devices/key") { writeHeaders(origin, member, memberCsrf) }.status)
+            assertEquals(HttpStatusCode.Forbidden, client.post("/api/devices/key") { writeHeaders(origin, manager, "wrong") }.status)
+
+            val listed = Json.parseToJsonElement(devices(manager).bodyAsText()).jsonArray.map { it.jsonObject }
+            assertEquals(3, listed.size)
+            val own = listed.single { it.getValue("current").jsonPrimitive.boolean }.getValue("id").jsonPrimitive.long
+            assertEquals(HttpStatusCode.BadRequest, remove(own, manager, managerCsrf))
+            assertEquals(HttpStatusCode.NotFound, remove(own, foreign, foreignCsrf))
+            val memberId = listed.first().getValue("id").jsonPrimitive.long
+            assertEquals(HttpStatusCode.Forbidden, remove(own, member, memberCsrf))
+            assertEquals(HttpStatusCode.NoContent, remove(memberId, manager, managerCsrf))
+            assertEquals(HttpStatusCode.Unauthorized, client.get("/api/recipes") { header(HttpHeaders.Cookie, member) }.status)
+
+            val again = usePairingKey(offer("Main household", manager = false), manager)
+            assertEquals(true, again.jsonObject().getValue("managesDevices").jsonPrimitive.boolean)
+            assertEquals(HttpStatusCode.Unauthorized, devices(manager).status)
         }
+    }
+
+    private suspend fun ApplicationTestBuilder.usePairingKey(key: String, cookie: String? = null) = client.post("/api/pair") {
+        header(HttpHeaders.Origin, origin)
+        if (cookie != null) header(HttpHeaders.Cookie, cookie)
+        contentType(ContentType.Application.Json)
+        setBody("""{"key":"$key"}""")
+    }
+
+    private fun householdId(name: String) = Households.select(Households.id).where { Households.name eq name }.single()[Households.id]
+
+    private suspend fun ApplicationTestBuilder.pair(database: Database, household: String, manager: Boolean = false): Pair<String, String> {
+        val response = usePairingKey(database.query { offerKey(householdId(household), manager).key })
         assertEquals(HttpStatusCode.OK, response.status)
-        val token = Json.parseToJsonElement(response.bodyAsText()).jsonObject.getValue("csrfToken").jsonPrimitive.content
+        val token = response.jsonObject().getValue("csrfToken").jsonPrimitive.content
         return checkNotNull(response.headers[HttpHeaders.SetCookie]).substringBefore(';') to token
     }
 
@@ -339,27 +382,9 @@ class PostgresIntegrationTest {
             val flyway = Flyway.configure().dataSource(source).schemas(schema).load()
             flyway.migrate()
             try {
-                val hash = hashPassword(secret.toCharArray())
-                source.connection.use { connection ->
-                    for ((household, username) in listOf("Main household" to "main", "Other household" to "other")) {
-                        connection.prepareStatement("""
-                            WITH household AS (INSERT INTO households (name) VALUES (?) RETURNING id)
-                            INSERT INTO accounts (household_id, username, password_hash)
-                            SELECT id, ?, ? FROM household
-                        """.trimIndent()).use { statement ->
-                            statement.setString(1, household)
-                            statement.setString(2, username)
-                            statement.setString(3, hash)
-                            statement.executeUpdate()
-                        }
-                    }
-                }
                 source.connection.use { connection ->
                     connection.createStatement().use {
-                        it.executeUpdate("""
-                            INSERT INTO accounts (household_id, username, password_hash)
-                            SELECT household_id, 'partner', password_hash FROM accounts WHERE username = 'main'
-                        """.trimIndent())
+                        it.executeUpdate("INSERT INTO households (name) VALUES ('Main household'), ('Other household')")
                     }
                 }
                 checkDatabase(Database.connect(source))

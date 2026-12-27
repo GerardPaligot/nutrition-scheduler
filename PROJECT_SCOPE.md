@@ -6,7 +6,7 @@ Plan a household’s lunches and dinners for the week, see who is eating each di
 
 The first release covers one household, its recipe library, a weekly planner, reusable cooking batches, and editable shopping lists. Nutrition tracking, a permanent pantry inventory, automated meal suggestions, and grocery ordering are outside this release.
 
-The frontend and backend will be hosted on the household’s VPS. Both parents can open and edit the same household data from separate devices. Access is private to the household.
+The frontend and backend will be hosted on the household’s VPS. Both parents can open and edit the same household data from separate devices. Access is private to the household. There are no accounts. Each device is paired once, with a key from the device that manages the others.
 
 ## Functional scope
 

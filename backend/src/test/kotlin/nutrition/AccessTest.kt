@@ -4,22 +4,19 @@ import kotlin.test.*
 
 class AccessTest {
     @Test
-    fun `password hashes verify only the supplied password and use independent salts`() {
-        val password = "a lengthy phrase".toCharArray()
-        val first = hashPassword(password)
-        val second = hashPassword(password)
-        assertNotEquals(first, second)
-        assertTrue(passwordMatches(password, first))
-        assertFalse(passwordMatches("the wrong phrase".toCharArray(), first))
+    fun `pairing keys can be typed in lowercase and without the hyphen`() {
+        assertEquals("AB12CD34EF", normalizeKey(" ab12c-d34ef "))
     }
 
     @Test
-    fun `reject short provisioned passwords`() {
-        assertFailsWith<IllegalArgumentException> { hashPassword("short".toCharArray()) }
+    fun `device names come from the browser`() {
+        assertEquals("iPhone", deviceName("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"))
+        assertEquals("Mac or iPad", deviceName("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"))
+        assertEquals("Unknown device", deviceName(null))
     }
 
     @Test
-    fun `session cookies are secure for an HTTPS origin`() {
+    fun `device cookies are secure for an HTTPS origin`() {
         assertTrue(WebAccess("https://meals.example.com").secure)
         assertFalse(WebAccess("http://localhost:8080").secure)
         assertFailsWith<IllegalArgumentException> { WebAccess("https://meals.example.com/api") }

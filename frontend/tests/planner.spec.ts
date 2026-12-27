@@ -1,10 +1,10 @@
 import { devices, expect, test, type Page } from '@playwright/test';
-import { firstUser, household, secondUser, signIn } from './fixtures';
+import { chooseOption, confirmRemoval, household, pairDevice } from './fixtures';
 
 test('show an empty week and navigate across New Year on desktop and mobile', async ({ browser, baseURL }) => {
   for (const device of [{}, devices['Pixel 7']]) {
     const page = await browser.newPage({ baseURL, ...device });
-    await signIn(page, firstUser);
+    await pairDevice(page);
     await page.getByRole('link', { name: 'Planner', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Weekly plan' })).toBeVisible();
     await page.goto('/#planner/2026-12-28');
@@ -58,13 +58,13 @@ type Shortcut = 'Everyone' | 'Parents' | 'Kids';
 async function enterMeal(page: Page, day: string, meal: 'Lunch' | 'Dinner', recipe: string, group?: Shortcut) {
   await slot(page, day, meal).getByRole('button', { name: 'Add meal' }).click();
   const editor = page.getByRole('dialog');
-  await editor.getByRole('combobox', { name: 'Recipe' }).selectOption({ label: recipe });
+  await chooseOption(editor.getByRole('combobox', { name: 'Recipe' }), recipe);
   if (group) await editor.getByRole('button', { name: group, exact: true }).click();
   return editor;
 }
 
 test('plan shared, separate and solo meals with automatic and manual portions', async ({ page, baseURL }) => {
-  await signIn(page, firstUser);
+  await pairDevice(page);
   const { adults, kids, bolognese, pasta } = await seedPlanner(page, baseURL!);
   await page.goto('/#planner/2030-01-07');
   const monday = 'Monday, Jan 7';
@@ -76,7 +76,7 @@ test('plan shared, separate and solo meals with automatic and manual portions', 
   await expect(editor.getByRole('alert')).toHaveText('Select at least one diner.');
   await editor.getByRole('button', { name: 'Everyone' }).click();
   const totalDiners = await editor.getByRole('group', { name: 'Diners' }).getByRole('checkbox').count();
-  await expect(editor.getByRole('spinbutton', { name: 'Portions' })).toHaveValue(String(totalDiners));
+  await expect(editor.getByRole('textbox', { name: 'Portions' })).toHaveValue(String(totalDiners));
   await editor.getByRole('button', { name: 'Save meal' }).click();
   const mondayMeal = slot(page, monday, 'Dinner').getByRole('listitem').filter({ hasText: bolognese });
   await expect(mondayMeal).toContainText(`${totalDiners} portions`);
@@ -90,7 +90,7 @@ test('plan shared, separate and solo meals with automatic and manual portions', 
 
   editor = await enterMeal(page, wednesday, 'Dinner', pasta, 'Kids');
   await editor.getByRole('checkbox', { name: 'Set portions manually' }).check();
-  await editor.getByRole('spinbutton', { name: 'Portions' }).fill('6');
+  await editor.getByRole('textbox', { name: 'Portions' }).fill('6');
   await editor.getByRole('button', { name: 'Save meal' }).click();
   const children = slot(page, wednesday, 'Dinner').getByRole('listitem').filter({ hasText: pasta });
   await expect(children).toContainText(kids[0]);
@@ -100,7 +100,7 @@ test('plan shared, separate and solo meals with automatic and manual portions', 
 
   editor = await enterMeal(page, friday, 'Lunch', bolognese);
   await editor.getByRole('checkbox', { name: adults[0], exact: true }).check();
-  await expect(editor.getByRole('spinbutton', { name: 'Portions' })).toHaveValue('1');
+  await expect(editor.getByRole('textbox', { name: 'Portions' })).toHaveValue('1');
   await editor.getByRole('button', { name: 'Save meal' }).click();
   const solo = slot(page, friday, 'Lunch').getByRole('listitem').filter({ hasText: bolognese });
   await expect(solo).toContainText(adults[0]);
@@ -111,7 +111,7 @@ test('plan shared, separate and solo meals with automatic and manual portions', 
 });
 
 test('edit portions, move a meal to next week, and remove only one assignment', async ({ page, baseURL }) => {
-  await signIn(page, firstUser);
+  await pairDevice(page);
   const { adults, kids, bolognese, pasta } = await seedPlanner(page, baseURL!);
   await page.goto('/#planner/2030-01-14');
   const wednesday = 'Wednesday, Jan 16';
@@ -130,7 +130,7 @@ test('edit portions, move a meal to next week, and remove only one assignment', 
 
   await parents.getByRole('button', { name: `Edit ${bolognese}` }).click();
   editor = page.getByRole('dialog', { name: 'Edit meal' });
-  const portions = editor.getByRole('spinbutton', { name: 'Portions' });
+  const portions = editor.getByRole('textbox', { name: 'Portions' });
   const custom = editor.getByRole('checkbox', { name: 'Set portions manually' });
   await custom.check();
   await portions.fill('6');
@@ -142,7 +142,7 @@ test('edit portions, move a meal to next week, and remove only one assignment', 
   await expect(portions).toHaveValue('6');
   await custom.uncheck();
   await editor.getByRole('checkbox', { name: kids[0], exact: true }).check();
-  const count = await editor.getByRole('group', { name: 'Diners' }).locator('input:checked').count();
+  const count = await editor.getByRole('group', { name: 'Diners' }).getByRole('checkbox', { checked: true }).count();
   await expect(portions).toHaveValue(String(count));
   await editor.getByRole('button', { name: 'Save meal' }).click();
   await expect(parents).toContainText(kids[0]);
@@ -164,7 +164,7 @@ test('edit portions, move a meal to next week, and remove only one assignment', 
   await sundayMeal.getByRole('button', { name: `Edit ${bolognese}` }).click();
   editor = page.getByRole('dialog', { name: 'Edit meal' });
   await editor.getByLabel('Meal date').fill('2030-01-21');
-  await editor.getByRole('combobox', { name: 'Meal slot' }).selectOption('DINNER');
+  await chooseOption(editor.getByRole('combobox', { name: 'Meal slot' }), 'Dinner');
   await editor.getByRole('button', { name: 'Save meal' }).click();
   const destination = page.getByRole('link', { name: 'Open destination week' });
   await expect(destination).toBeVisible();
@@ -179,8 +179,7 @@ test('edit portions, move a meal to next week, and remove only one assignment', 
   await page.getByRole('link', { name: 'Previous week' }).click();
   await children.getByRole('button', { name: `Edit ${pasta}` }).click();
   editor = page.getByRole('dialog', { name: 'Edit meal' });
-  page.once('dialog', (confirmation) => confirmation.accept());
-  await editor.getByRole('button', { name: 'Remove meal' }).click();
+  await confirmRemoval(editor.getByRole('button', { name: 'Remove meal' }), 'Remove this meal from the plan?', 'Remove meal');
   await expect(children).toHaveCount(0);
   await expect(parents).toContainText(adults[0]);
   await expect(parents).toContainText(kids[0]);
@@ -189,11 +188,11 @@ test('edit portions, move a meal to next week, and remove only one assignment', 
 const sharedWeek = '2030-01-28';
 const sharedDay = 'Monday, Jan 28';
 
-test('two accounts share the same week and a stale editor cannot overwrite a newer meal', async ({ browser, baseURL }) => {
+test('two devices share the same week and a stale editor cannot overwrite a newer meal', async ({ browser, baseURL }) => {
   const desktop = await browser.newPage({ baseURL });
   const phone = await browser.newPage({ baseURL, ...devices['Pixel 7'] });
-  await signIn(desktop, firstUser);
-  await signIn(phone, secondUser);
+  await pairDevice(desktop);
+  await pairDevice(phone);
   const { adults, bolognese } = await seedPlanner(desktop, baseURL!, process.env.SMOKE_PLANNER_RUN);
   await desktop.goto(`/#planner/${sharedWeek}`);
   await phone.goto(`/#planner/${sharedWeek}`);
@@ -211,7 +210,7 @@ test('two accounts share the same week and a stale editor cannot overwrite a new
   const setPortions = async (page: Page, count: string) => {
     const dialog = page.getByRole('dialog', { name: 'Edit meal' });
     await dialog.getByRole('checkbox', { name: 'Set portions manually' }).check();
-    await dialog.getByRole('spinbutton', { name: 'Portions' }).fill(count);
+    await dialog.getByRole('textbox', { name: 'Portions' }).fill(count);
     return dialog;
   };
   await edit(desktop);
@@ -222,7 +221,7 @@ test('two accounts share the same week and a stale editor cannot overwrite a new
   await expect(meal(phone)).toContainText('3 portions');
   await desktopEditor.getByRole('button', { name: 'Save meal' }).click();
   await expect(desktopEditor.getByRole('alert')).toContainText('changed on another device');
-  await expect(desktopEditor.getByRole('spinbutton', { name: 'Portions' })).toHaveValue('4');
+  await expect(desktopEditor.getByRole('textbox', { name: 'Portions' })).toHaveValue('4');
   await desktopEditor.getByRole('button', { name: 'Reload week' }).click();
   await expect(meal(desktop)).toContainText('3 portions');
   await desktop.close();
@@ -233,7 +232,7 @@ test('saved weekly meal survives a restart', async ({ page }) => {
   test.skip(!process.env.SMOKE_RESTART_CHECK, 'Run explicitly after the service restart.');
   const tag = process.env.SMOKE_PLANNER_RUN;
   if (!tag) throw new Error('Set SMOKE_PLANNER_RUN to the tag used to save a meal before the restart.');
-  await signIn(page, secondUser);
+  await pairDevice(page);
   await page.goto(`/#planner/${sharedWeek}`);
   const assignment = slot(page, sharedDay, 'Lunch').getByRole('listitem').filter({ hasText: `Planner bolognese ${tag}` });
   await expect(assignment).toContainText('3 portions');

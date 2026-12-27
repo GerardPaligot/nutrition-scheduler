@@ -1,13 +1,51 @@
-import type { Page } from '@playwright/test';
+import { expect, request, type Browser, type Locator, type Page } from '@playwright/test';
 
-export const firstUser = process.env.SMOKE_USER_ONE ?? 'parent-one';
-export const secondUser = process.env.SMOKE_USER_TWO ?? 'parent-two';
 export const household = process.env.SMOKE_HOUSEHOLD ?? 'Smoke household';
-export const password = process.env.SMOKE_PASSWORD ?? 'disposable-smoke-password';
+const origin = process.env.SMOKE_ORIGIN ?? 'http://localhost:8080';
+const managerToken = process.env.SMOKE_MANAGER_TOKEN ?? '';
 
-export async function signIn(page: Page, username: string, secret = password) {
+/** Creates a key with the managing device that smoke.sh paired. */
+export async function pairingKey() {
+  const manager = await request.newContext({
+    baseURL: origin, extraHTTPHeaders: { Cookie: `nutrition_device=${managerToken}`, Origin: origin },
+  });
+  try {
+    const { csrfToken } = await (await manager.get('/api/session')).json();
+    const offered = await manager.post('/api/devices/key', { headers: { 'X-CSRF-Token': csrfToken } });
+    expect(offered.status()).toBe(200);
+    return (await offered.json()).key as string;
+  } finally {
+    await manager.dispose();
+  }
+}
+
+export async function pairWith(page: Page, key: string) {
+  await page.getByLabel('Pairing key').fill(key);
+  await page.getByRole('button', { name: 'Pair device' }).click();
+}
+
+export async function pairDevice(page: Page) {
   await page.goto('/');
-  await page.getByLabel('Username').fill(username);
-  await page.getByLabel('Password').fill(secret);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await pairWith(page, await pairingKey());
+}
+
+export async function managerPage(browser: Browser) {
+  const context = await browser.newContext({ baseURL: origin });
+  await context.addCookies([{ name: 'nutrition_device', value: managerToken, domain: new URL(origin).hostname, path: '/api' }]);
+  return context.newPage();
+}
+
+/** Chooses an option of a Base UI select by its visible text. The list opens outside the select and outside its dialog. */
+export async function chooseOption(select: Locator, option: string | RegExp) {
+  await select.click();
+  await select.page().getByRole('option', { name: option, exact: true }).click();
+  await expect(select).toHaveText(option);
+}
+
+/** Opens a removal question with its control, checks that it asks, and accepts it. */
+export async function confirmRemoval(control: Locator, question: string | RegExp, action: string) {
+  await control.click();
+  const confirmation = control.page().getByRole('alertdialog', { name: question });
+  await confirmation.getByRole('button', { name: action, exact: true }).click();
+  await expect(confirmation).toBeHidden();
 }

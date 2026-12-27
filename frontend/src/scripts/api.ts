@@ -1,7 +1,19 @@
 export interface Session {
-  username: string;
   householdName: string;
+  managesDevices: boolean;
   csrfToken: string;
+}
+
+export interface PairedDevice {
+  id: number;
+  name: string;
+  pairedAt: number;
+  current: boolean;
+}
+
+export interface PairingKey {
+  key: string;
+  expiresAt: number;
 }
 
 export type MemberRole = 'ADULT' | 'CHILD';
@@ -16,6 +28,15 @@ export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
     super(message);
   }
+}
+
+export function errorMessage(error: unknown) {
+  return error instanceof ApiError ? error.message : 'The server is unavailable. Try again.';
+}
+
+/** A newer save, or a removal, on another device refuses the write. Only the latest version can continue. */
+export function isOutdated(error: unknown) {
+  return error instanceof ApiError && [404, 409].includes(error.status);
 }
 
 export async function api<T>(path: string, method = 'GET', body?: unknown, csrfToken?: string): Promise<T> {

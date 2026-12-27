@@ -7,10 +7,7 @@ export APP_PORT="${SMOKE_PORT:-18080}"
 export APP_ORIGIN="http://127.0.0.1:$APP_PORT"
 export SMOKE_ORIGIN="$APP_ORIGIN"
 export DATABASE_PASSWORD="$(openssl rand -hex 24)"
-export SMOKE_PASSWORD="$(openssl rand -hex 24)"
 export SMOKE_HOUSEHOLD="Smoke household"
-export SMOKE_USER_ONE=parent-one
-export SMOKE_USER_TWO=parent-two
 unset SMOKE_RESTART_CHECK
 
 project="nutrition-smoke-$(openssl rand -hex 8)"
@@ -22,6 +19,10 @@ compose=(docker compose -p "$project")
 
 cleanup() {
     "${compose[@]}" down --volumes --remove-orphans
+}
+
+backend_address() {
+    docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$("${compose[@]}" ps --all --quiet backend)"
 }
 
 wait_for_app() {
@@ -40,10 +41,13 @@ docker info --format '{{.ServerVersion}}' >/dev/null
 trap cleanup EXIT
 "${compose[@]}" up --build --detach
 wait_for_app
-printf '%s\n' "$SMOKE_PASSWORD" "$SMOKE_PASSWORD" |
-    "${compose[@]}" exec -T backend /app/bin/nutrition-scheduler provision "$SMOKE_HOUSEHOLD" "$SMOKE_USER_ONE" "$SMOKE_USER_TWO"
+link="$("${compose[@]}" exec -T backend /app/bin/nutrition-scheduler provision "$SMOKE_HOUSEHOLD" | grep '#pair/')"
+export SMOKE_MANAGER_TOKEN="$(curl --fail --silent --show-error --output /dev/null --cookie-jar - \
+    --header "Origin: $APP_ORIGIN" --json "{\"key\":\"${link##*/}\"}" "$APP_ORIGIN/api/pair" | awk '$6 == "nutrition_device" { print $7 }')"
+[[ -n "$SMOKE_MANAGER_TOKEN" ]] || { echo "The managing device was not paired." >&2; exit 1; }
 
 npm --prefix frontend run smoke -- --reporter=line
+old_address="$(backend_address)"
 "${compose[@]}" stop backend
 "${compose[@]}" restart db
 for ((attempt = 0; attempt < 40; attempt++)); do
@@ -53,6 +57,13 @@ for ((attempt = 0; attempt < 40; attempt++)); do
     sleep 1
 done
 "${compose[@]}" exec -T db pg_isready -U nutrition -d nutrition
+# Another container takes the free address, so the backend gets a new one and nginx must look it up again.
+"${compose[@]}" run --detach --no-deps --entrypoint sleep frontend 600
 "${compose[@]}" start backend
+new_address="$(backend_address)"
+if [[ -z "$old_address" || -z "$new_address" || "$old_address" == "$new_address" ]]; then
+    echo "The backend must restart on another address: '$old_address' -> '$new_address'." >&2
+    exit 1
+fi
 wait_for_app
 SMOKE_RESTART_CHECK=1 npm --prefix frontend run smoke -- --reporter=line -g 'survives a restart'

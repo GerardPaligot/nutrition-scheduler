@@ -1,5 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test';
-import { firstUser, household, secondUser, signIn } from './fixtures';
+import { household, pairDevice } from './fixtures';
 
 type ShoppingSession = Awaited<ReturnType<typeof shoppingSession>>;
 
@@ -46,8 +46,8 @@ function requiredRow(page: Page, name: string) {
 test('both parents see the same shopping list for a custom range', async ({ browser, baseURL }) => {
   const desktop = await browser.newPage({ baseURL });
   const phone = await browser.newPage({ baseURL, ...devices['Pixel 7'] });
-  await signIn(desktop, firstUser);
-  await signIn(phone, secondUser);
+  await pairDevice(desktop);
+  await pairDevice(phone);
   const session = await shoppingSession(desktop, baseURL!);
   const { member, recipe, other, pasta, diced, onion } = await prepareShopping(session, process.env.SMOKE_SHOPPING_RUN);
   const dinerIds = [member.id];
@@ -96,8 +96,8 @@ test('both parents see the same shopping list for a custom range', async ({ brow
 test('refresh reflects portion and recipe edits and drops ingredients after cooking', async ({ browser, baseURL }) => {
   const desktop = await browser.newPage({ baseURL });
   const otherParent = await browser.newPage({ baseURL });
-  await signIn(desktop, firstUser);
-  await signIn(otherParent, secondUser);
+  await pairDevice(desktop);
+  await pairDevice(otherParent);
   const first = await shoppingSession(desktop, baseURL!);
   const second = await shoppingSession(otherParent, baseURL!);
   const { member, recipe, pasta } = await prepareShopping(first);
@@ -135,8 +135,8 @@ test('refresh reflects portion and recipe edits and drops ingredients after cook
   await expect(pastaRow).toContainText('400 g');
 
   await serving('Tuesday, Oct 13').getByRole('button', { name: `Edit ${recipe.name}` }).click();
-  await expect(dialog.getByRole('spinbutton', { name: 'Portions' })).toHaveValue('2');
-  await dialog.getByRole('spinbutton', { name: 'Portions' }).fill('4');
+  await expect(dialog.getByRole('textbox', { name: 'Portions' })).toHaveValue('2');
+  await dialog.getByRole('textbox', { name: 'Portions' }).fill('4');
   await dialog.getByRole('button', { name: 'Save meal' }).click();
   await expect(serving('Tuesday, Oct 13')).toContainText('4 portions');
   await refresh();
@@ -152,7 +152,7 @@ test('refresh reflects portion and recipe edits and drops ingredients after cook
   await serving('Tuesday, Oct 13').getByRole('link').click();
   const batch = otherParent.locator('.batch-card').filter({ hasText: recipe.name });
   await batch.getByText('Mark cooked', { exact: true }).click();
-  await expect(batch.getByRole('spinbutton', { name: 'Cooked yield' })).toHaveValue('8');
+  await expect(batch.getByRole('textbox', { name: 'Cooked yield' })).toHaveValue('8');
   await batch.getByRole('button', { name: 'Save cooked batch' }).click();
   await expect(batch.getByText('Cooked yield: 8 portions · 8 allocated · 0 unassigned')).toBeVisible();
   await refresh();
@@ -166,7 +166,7 @@ test('shopping list regeneration survives a restart', async ({ page }) => {
   test.skip(!process.env.SMOKE_RESTART_CHECK, 'Run explicitly after the service restart.');
   const tag = process.env.SMOKE_SHOPPING_RUN;
   if (!tag) throw new Error('Set SMOKE_SHOPPING_RUN to the tag used to create the shopping list inputs.');
-  await signIn(page, secondUser);
+  await pairDevice(page);
   await page.goto('/#shopping/2026-09-07/2026-09-13');
   await expect(requiredRow(page, `Pasta ${tag}`)).toContainText('1 kg');
   await expect(page.getByRole('link', { name: `Bolognese ${tag}`, exact: true })).toHaveCount(1);

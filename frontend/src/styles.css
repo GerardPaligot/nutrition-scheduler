@@ -1,0 +1,137 @@
+@import "tailwindcss" source("./");
+
+:root {
+  color-scheme: light;
+  --canvas: #f6f8f5;
+  --side: #eff2ed;
+  --panel: #ffffff;
+  --raised: #f1f4ef;
+  --line: #dce2da;
+  --control: #7d8b82;
+  --ink: #17211b;
+  --muted: #526057;
+  --accent: #1d6a43;
+  --accent-hover: #175838;
+  --on-accent: #ffffff;
+  --selected: #dcebe1;
+  --good: #1a6b42;
+  --good-soft: #e3f2e8;
+  --warn: #855000;
+  --warn-soft: #fbf0db;
+  --bad: #b02a2a;
+  --bad-soft: #fcebe9;
+  --focus: #1f63b5;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #0f1311;
+  --side: #121714;
+  --panel: #161b18;
+  --raised: #1e2521;
+  --line: #2b332e;
+  --control: #6f7f75;
+  --ink: #e8ede9;
+  --muted: #a3b0a8;
+  --accent: #74d09e;
+  --accent-hover: #8bdcb0;
+  --on-accent: #0b2416;
+  --selected: #1d3527;
+  --good: #74d09e;
+  --good-soft: #17291f;
+  --warn: #efbd68;
+  --warn-soft: #2d2413;
+  --bad: #f79490;
+  --bad-soft: #321c1b;
+  --focus: #8ab8f5;
+}
+
+@theme inline {
+  --font-sans: "Geist Variable", system-ui, sans-serif;
+  --color-canvas: var(--canvas);
+  --color-side: var(--side);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-control: var(--control);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-selected: var(--selected);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+}
+
+/* A wide screen with a mouse. Every other device keeps 44px targets and 16px fields. */
+@custom-variant fine (@media (width >= 48rem) and (pointer: fine));
+
+@layer base {
+  html {
+    scroll-padding-block: 4.5rem calc(6rem + env(safe-area-inset-bottom));
+  }
+
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+
+  h1, h2, h3, h4 {
+    overflow-wrap: anywhere;
+  }
+
+  a, button, summary, [role="combobox"], [role="checkbox"] {
+    touch-action: manipulation;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  ::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+
+  svg {
+    flex-shrink: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .field-box {
+    @apply min-h-11 w-full min-w-0 rounded-md border border-control bg-panel px-3 text-base text-ink fine:min-h-9 fine:text-sm;
+  }
+
+  .field-label {
+    @apply text-sm font-medium;
+  }
+
+  .text-link {
+    @apply font-medium text-accent underline decoration-from-font underline-offset-3 wrap-anywhere hover:text-accent-hover;
+  }
+}
+
+/* A quick answer from the server shows no loading text. */
+@keyframes appear {
+  from { opacity: 0; }
+}
+
+.appear-late {
+  animation: appear 0.2s 0.25s backwards;
+}

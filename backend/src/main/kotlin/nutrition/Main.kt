@@ -27,11 +27,19 @@ fun main(args: Array<String>) {
     })
     Flyway.configure().dataSource(dataSource).load().migrate()
     val database = Database.connect(dataSource)
-    if (args.firstOrNull() == "provision") {
-        dataSource.use { provision(database, args.drop(1)) }
+    if (args.isNotEmpty()) {
+        val origin = env.getValue("APP_ORIGIN")
+        val key = dataSource.use {
+            when (args.first()) {
+                "provision" -> provision(database, args.drop(1))
+                "manager-key" -> managerKey(database)
+                else -> error("Unknown command.")
+            }
+        }
+        println("Open this link within ten minutes, on the device that will manage the others. It works once.")
+        println("$origin/#pair/${key.key}")
         return
     }
-    require(args.isEmpty()) { "Unknown command." }
     val web = WebAccess(env.getValue("APP_ORIGIN"))
     val plannerCalendar = PlannerCalendar(ZoneId.of(env["HOUSEHOLD_TIMEZONE"] ?: "Europe/Paris"))
     embeddedServer(Netty, host = env["BACKEND_HOST"] ?: "0.0.0.0", port = env["PORT"]?.toInt() ?: 8081) {

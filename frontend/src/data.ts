@@ -1,0 +1,84 @@
+import {
+  MutationCache, QueryCache, QueryClient, queryOptions, useMutation, useQueryClient,
+} from '@tanstack/react-query';
+import { createContext, useContext } from 'react';
+import { api, ApiError, type HouseholdMember, type PairedDevice, type Session } from './scripts/api';
+import type { Batch, CookingWeek } from './scripts/batch-model';
+import { mondayOf, type PlannedWeek } from './scripts/planner-model';
+import type { Recipe, RecipeSummary } from './scripts/recipe-model';
+import { shoppingEndpoint, type ShoppingList } from './scripts/shopping-model';
+
+/** Holds all the household data of one paired session. Drop it with the session. */
+export function createHouseholdClient(onUnpaired: (message: string) => void) {
+  const onError = (error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) onUnpaired(error.message);
+  };
+  return new QueryClient({
+    queryCache: new QueryCache({ onError }),
+    mutationCache: new MutationCache({ onError }),
+    // `always` makes a request fail without a network. By default it would wait without a message.
+    defaultOptions: { queries: { retry: false, networkMode: 'always', refetchOnReconnect: true }, mutations: { networkMode: 'always' } },
+  });
+}
+
+const weekKey = (date?: string) => (date && mondayOf(date)) || date || 'current';
+const weekPath = (path: string, date?: string) => date ? `${path}?week=${encodeURIComponent(date)}` : path;
+
+export const queries = {
+  planner: (date?: string) => queryOptions({
+    queryKey: ['planner', weekKey(date)],
+    queryFn: () => api<PlannedWeek>(weekPath('/planner', date)),
+  }),
+  cooking: (date?: string) => queryOptions({
+    queryKey: ['cooking', weekKey(date)],
+    queryFn: () => api<CookingWeek>(weekPath('/batches', date)),
+  }),
+  batch: (id: string) => queryOptions({
+    queryKey: ['batch', id], queryFn: () => api<Batch>(`/batches/${encodeURIComponent(id)}`), gcTime: 0,
+  }),
+  batches: queryOptions({ queryKey: ['batches'], queryFn: () => api<Batch[]>('/batches/options') }),
+  shopping: (path: string) => queryOptions({
+    queryKey: ['shopping', path], queryFn: () => api<ShoppingList>(shoppingEndpoint(path)),
+  }),
+  recipes: queryOptions({ queryKey: ['recipes'], queryFn: () => api<RecipeSummary[]>('/recipes') }),
+  recipe: (id: string) => queryOptions({ queryKey: ['recipe', id], queryFn: () => api<Recipe>(`/recipes/${id}`) }),
+  ingredients: queryOptions({ queryKey: ['ingredients'], queryFn: () => api<string[]>('/ingredients') }),
+  members: queryOptions({ queryKey: ['members'], queryFn: () => api<HouseholdMember[]>('/members') }),
+  devices: queryOptions({ queryKey: ['devices'], queryFn: () => api<PairedDevice[]>('/devices') }),
+};
+
+const SessionContext = createContext<Session | undefined>(undefined);
+export const SessionProvider = SessionContext.Provider;
+
+export function useSession() {
+  const session = useContext(SessionContext);
+  if (!session) throw new Error('This component needs a paired session.');
+  return session;
+}
+
+interface Write { path: string; method: 'POST' | 'PUT' | 'DELETE'; body?: unknown }
+
+/**
+ * The queries that a change can affect on the screen that makes it. The other screens need no entry, because a query
+ * always refreshes when its screen opens.
+ */
+const affected = {
+  member: ['members'],
+  device: ['devices'],
+  recipe: ['recipe'],
+  meal: ['planner', 'cooking'],
+  batch: ['cooking'],
+};
+
+/**
+ * Sends a change, then refreshes what it affects on screen.
+ * `isPending` lasts until the refresh ends. Pass what to do next to `mutate`: it does not run once the user has left the screen.
+ */
+export function useSave<Saved = void>(change: keyof typeof affected) {
+  const { csrfToken } = useSession();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ path, method, body }: Write) => api<Saved>(path, method, body, csrfToken),
+    onSuccess: () => client.invalidateQueries({ predicate: ({ queryKey }) => affected[change].includes(String(queryKey[0])) }),
+  });
+}
