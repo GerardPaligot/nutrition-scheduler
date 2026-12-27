@@ -73,6 +73,7 @@ const affected = {
   recipe: ['recipe'],
   meal: ['planner', 'cooking'],
   batch: ['cooking'],
+  atHome: ['shopping'],
   // Reading a recipe from a link saves nothing.
   import: [],
 };

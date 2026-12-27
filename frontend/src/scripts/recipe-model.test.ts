@@ -18,8 +18,8 @@ test('saving a recipe preserves decimals, steps, units, and its edit version', (
 });
 
 test('counts display without a suffix and measured quantities show their unit', () => {
-  expect(formatQuantity({ name: 'Diced vegetables', quantity: '3', unit: 'COUNT' })).toBe('3');
-  expect(formatQuantity({ name: 'Pasta', quantity: '800', unit: 'G' })).toBe('800 g');
+  expect(formatQuantity({ quantity: '3', unit: 'COUNT' })).toBe('3');
+  expect(formatQuantity({ quantity: '800', unit: 'G' })).toBe('800 g');
 });
 
 test('an imported line that is not clear keeps its text and waits for a quantity', () => {

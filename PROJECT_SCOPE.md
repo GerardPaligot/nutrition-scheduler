@@ -50,7 +50,7 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - Generate a list for a selected range of cook dates. Count each batch in that range once, including all portions being prepared in that batch.
 - Sum scaled quantities for the same ingredient in compatible units. Show each line’s required quantity, amount already available at home, and quantity to buy.
 - Let the user enter an amount already available or choose **Have enough**. The quantity to buy is `max(required − already available, 0)`.
-- Save these edits with the shopping list. If the user changes the plan and refreshes the list, keep the amount already entered and recalculate the quantity to buy. **Have enough** credits the current required quantity, so additional demand can show up on a later refresh.
+- Save these edits with the shopping list for the selected date range. Another range is another list, with its own amounts already available. If the user changes the plan and refreshes the list, keep the amount already entered and recalculate the quantity to buy. **Have enough** credits the current required quantity, so additional demand can show up on a later refresh.
 
 ## Technical components
 
@@ -69,7 +69,7 @@ The frontend and backend will run on the VPS. Choose the runtime, storage engine
 
 Complete each step through the normal application flow. Verify the calculation or validation rules where applicable and confirm saved changes survive reopening the application before moving on.
 
-The [first milestone plan](MILESTONE_01.md) covers household access and the recipe library. The [second milestone plan](MILESTONE_02.md) covers weekly meal assignments. The [third milestone plan](MILESTONE_03.md) covers cooking batches and leftovers. The [fourth milestone plan](MILESTONE_04.md) covers shopping list generation.
+The [first milestone plan](MILESTONE_01.md) covers household access and the recipe library. The [second milestone plan](MILESTONE_02.md) covers weekly meal assignments. The [third milestone plan](MILESTONE_03.md) covers cooking batches and leftovers. The [fourth milestone plan](MILESTONE_04.md) covers shopping list generation. The [fifth milestone plan](MILESTONE_05.md) covers shopping list edits.
 
 | Step | Deliverable | Acceptance checks |
 | --- | --- | --- |

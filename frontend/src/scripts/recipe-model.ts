@@ -4,7 +4,8 @@ export const ingredientUnits = [
 
 export type IngredientUnit = typeof ingredientUnits[number][0];
 
-export interface IngredientLine { name: string; quantity: string; unit: IngredientUnit }
+export interface Amount { quantity: string; unit: IngredientUnit }
+export interface IngredientLine extends Amount { name: string }
 export interface RecipeSummary { id: number; name: string; basePortions: number }
 export interface Recipe extends RecipeSummary { ingredients: IngredientLine[]; steps: string[]; version: number }
 
@@ -30,6 +31,11 @@ export function needsCorrection({ source, quantity }: EditableLine) {
   return source !== undefined && quantity.trim() === '';
 }
 
+/** Accepts a decimal comma and a missing leading zero. The backend checks the rest. */
+export function decimalText(quantity: string) {
+  return quantity.trim().replace(',', '.').replace(/^\./, '0.');
+}
+
 export function toRecipeDraft(
   name: string,
   basePortions: string,
@@ -42,7 +48,7 @@ export function toRecipeDraft(
     basePortions: Number(basePortions),
     ingredients: ingredients.map((line) => ({
       name: line.name.trim(),
-      quantity: line.quantity.trim().replace(',', '.').replace(/^\./, '0.'),
+      quantity: decimalText(line.quantity),
       unit: line.unit,
     })),
     steps: steps.map((step) => step.trim()),
@@ -50,7 +56,7 @@ export function toRecipeDraft(
   };
 }
 
-export function formatQuantity({ quantity, unit }: IngredientLine) {
+export function formatQuantity({ quantity, unit }: Amount) {
   const label = ingredientUnits.find(([value]) => value === unit)?.[1];
   return unit === 'COUNT' ? quantity : `${quantity} ${label}`;
 }
