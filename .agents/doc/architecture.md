@@ -8,13 +8,13 @@ This document describes how the application is built, so that you can decide whe
 
 | Service | Role | Network access |
 | --- | --- | --- |
-| `frontend` | nginx serves the static Astro build and proxies `/api/` to `backend:8081`. | The only published port. It binds to `127.0.0.1:8080` by default. |
+| `frontend` | nginx serves the static Vite build and proxies `/api/` to `backend:8081`. | The only published port. It binds to `127.0.0.1:8080` by default. |
 | `backend` | Ktor on Netty serves the JSON API under `/api` and runs the database migrations. | Compose network only, port 8081. |
 | `db` | PostgreSQL 17 stores its data in the `postgres` volume. | Compose network only, port 5432. |
 
 The browser loads the pages and calls the API on one origin. [`ops/nginx.conf`](../../ops/nginx.conf) listens on plain HTTP and has no TLS configuration.
 
-The Astro development server replaces nginx when you run `npm run dev`. It proxies `/api` to `DEV_API_URL`, or to `http://127.0.0.1:8081` by default, as set in [`frontend/astro.config.mjs`](../../frontend/astro.config.mjs). `APP_ORIGIN` must then match the origin of the development server, or the backend rejects writes.
+The Vite development server replaces nginx when you run `npm run dev`. It proxies `/api` to `DEV_API_URL`, or to `http://127.0.0.1:8081` by default, as set in [`frontend/vite.config.ts`](../../frontend/vite.config.ts). `APP_ORIGIN` must then match the origin of the development server, or the backend rejects writes.
 
 ### Backend startup
 
@@ -55,36 +55,40 @@ The backend is one Kotlin package, with one file per feature. A feature file hol
 
 ## Frontend
 
-[`index.astro`](../../frontend/src/pages/index.astro) is the only page. It contains the markup for pairing, recipes, household members, and devices, and it includes one component for each other screen. The scripts load household data in the browser and show or hide the sections. Routes are URL fragments, such as `#planner/2026-01-05`.
+The interface is a single page built with React, Base UI, Tailwind CSS, and TanStack Query. [`index.html`](../../frontend/index.html) applies the theme before the first paint and loads [`main.tsx`](../../frontend/src/main.tsx). Vite writes static files to `frontend/dist/`. The fonts and icons are part of the build, so the page sends requests only to its own origin.
 
-| Component in `frontend/src/components/` | Markup |
+| Path in `frontend/src/` | Responsibility |
 | --- | --- |
-| [`Planner.astro`](../../frontend/src/components/Planner.astro) | Weekly plan and the meal editor dialog. |
-| [`Cooking.astro`](../../frontend/src/components/Cooking.astro) | Weekly cooking schedule. |
-| [`Shopping.astro`](../../frontend/src/components/Shopping.astro) | Date range form, ingredient table, contributing batches, and meals without a batch. |
+| [`App.tsx`](../../frontend/src/App.tsx) | Session state: loading, failed, unpaired, or paired. |
+| [`Shell.tsx`](../../frontend/src/Shell.tsx) | Header, navigation, and the choice of the screen. One list of links is a sidebar on a wide screen and a bottom bar on a phone. |
+| [`route.ts`](../../frontend/src/route.ts) | Reads the URL fragment into a typed route. |
+| [`data.ts`](../../frontend/src/data.ts) | The TanStack Query client, the queries, and `useSave` for writes. |
+| [`useDraft.ts`](../../frontend/src/useDraft.ts) | Form input on top of server data. |
+| [`theme.ts`](../../frontend/src/theme.ts), [`storage.ts`](../../frontend/src/storage.ts) | Theme choice, and the preferences that the browser keeps on the device. |
+| [`styles.css`](../../frontend/src/styles.css) | Colors of both themes as CSS variables, and the names that Tailwind uses for them. |
+| [`components/`](../../frontend/src/components/) | Shared building blocks: actions, panels, status labels, messages, fields, and removal questions. |
+| [`screens/`](../../frontend/src/screens/) | One file per screen, and one for the meal dialog. |
+| [`scripts/api.ts`](../../frontend/src/scripts/api.ts) | `fetch` wrapper that sends the CSRF token and turns error responses into `ApiError`. It also defines the session, device, and member types. |
+| [`scripts/*-model.ts`](../../frontend/src/scripts/) | API types and pure functions. |
 
-The scripts in `frontend/src/scripts/` have two roles:
+The **model modules** do not use React or the DOM, and they do not call the API. Each one has a Vitest file beside it. Put logic that does not need the page in a model module. The Playwright tests in [`frontend/tests/`](../../frontend/tests/) cover the components.
 
-- **Model modules**, named `*-model.ts`, contain API types and pure functions. They do not use the DOM or call the API. Each one has a Vitest file beside it.
-- **Screen scripts** read and update the DOM, handle events, and call the API. The Playwright tests in [`frontend/tests/`](../../frontend/tests/) cover them.
+### Where the state lives
 
-Put logic that does not need the DOM in a model module.
+Each kind of state has one owner:
 
-| File | Role | Responsibility |
-| --- | --- | --- |
-| [`main.ts`](../../frontend/src/scripts/main.ts) | Screen | Session state, pairing, fragment routing, notices, and the household members screen. |
-| [`recipes.ts`](../../frontend/src/scripts/recipes.ts) | Screen | Recipe list, detail, and editor. |
-| [`planner.ts`](../../frontend/src/scripts/planner.ts) | Screen | Weekly plan and meal editor. |
-| [`cooking.ts`](../../frontend/src/scripts/cooking.ts) | Screen | Cooking schedule, batch edits, and the form that marks a batch cooked. |
-| [`shopping.ts`](../../frontend/src/scripts/shopping.ts) | Screen | Shopping list and its date range form. |
-| [`recipe-model.ts`](../../frontend/src/scripts/recipe-model.ts) | Model | Recipe types, draft cleanup, and quantity labels. |
-| [`planner-model.ts`](../../frontend/src/scripts/planner-model.ts) | Model | Meal types, date arithmetic and labels, diner groups, and the default portion count. |
-| [`batch-model.ts`](../../frontend/src/scripts/batch-model.ts) | Model | Batch types, the batches offered to a meal, and portion labels and warnings. |
-| [`shopping-model.ts`](../../frontend/src/scripts/shopping-model.ts) | Model | Shopping list types, range validation, and routes. |
-| [`devices.ts`](../../frontend/src/scripts/devices.ts) | Screen | List of paired devices, pairing keys, and device removal. |
-| [`api.ts`](../../frontend/src/scripts/api.ts) | API client | `fetch` wrapper that sends the CSRF token and turns error responses into `ApiError`. It also defines the session, device, and member types. |
+- **Current screen.** The URL fragment, such as `#planner/2026-01-05`. nginx returns a 404 for unknown paths, so do not add routes that use the path.
+- **Household data.** The TanStack Query client. `App` creates one client for each paired session and clears it with the session. A 401 response to any request ends the session, so no household data remains in the browser.
+- **Form input.** A draft in the component that shows the form.
 
-`main.ts` passes each screen script a `current()` function. It returns `false` after the user changes route or session. Check it after each `await`, before you update the DOM.
+### Rules for a screen
+
+- **Read** with a query from `data.ts`, and show it with [`Loaded`](../../frontend/src/components/Loaded.tsx). It handles the loading state, the failed state with **Try again**, and a failed refresh that keeps the visible data.
+- **Write** with `useSave`. After each successful write it refreshes every query on screen, because recipes, meals, batches, and shopping depend on each other. Queries also refresh when the user returns to the page. There is no polling.
+- **Edit** saved data with `useDraft`. An untouched form follows the server. The first edit copies the server value and its `version`. A refresh therefore cannot erase typing, and a later save still gets a 409 when another device saved first.
+- **Cooking cards** go one step further. `BatchList` in [`Cooking.tsx`](../../frontend/src/screens/Cooking.tsx) keeps the whole batch as it was at the first edit, because another device can move or cook that batch in the meantime.
+- **Validate** in `Form` from [`fields.tsx`](../../frontend/src/components/fields.tsx). Base UI keeps the value of a select or a number field in a hidden input, where a browser message is easy to miss. Report those problems with `check`.
+- **Ingredient quantities** use a text input, never `PortionsInput`. That field converts its value to a number.
 
 ## Data relationships
 
@@ -129,7 +133,7 @@ Only `/api/health` and `/api/pair` do not call `requireHousehold`. The routes un
 
 Pass `write = true` to `requireHousehold` in every route that changes data. In [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt), this option requires the `Origin` header to equal `APP_ORIGIN` and the `X-CSRF-Token` header to equal the device's CSRF token. The backend returns 403 if either check fails.
 
-Pairing checks only the origin and the key, because the device has no CSRF token yet. In the frontend, pass the session's `csrfToken` to `api` in [`api.ts`](../../frontend/src/scripts/api.ts) for each write.
+Pairing checks only the origin and the key, because the device has no CSRF token yet. In the frontend, `useSave` in [`data.ts`](../../frontend/src/data.ts) sends the session's `csrfToken` with each write.
 
 ### Reject stale updates
 

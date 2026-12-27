@@ -19,7 +19,7 @@ This application lets one household plan its lunches and dinners, schedule cooki
 | Path | Content |
 | --- | --- |
 | `backend/` | Kotlin API with Ktor, and the PostgreSQL migrations |
-| `frontend/` | Astro page, TypeScript code, and the browser tests |
+| `frontend/` | React interface in TypeScript, built with Vite, and the browser tests |
 | `ops/` | nginx configuration, smoke test, and production configuration check |
 | `compose.yaml`, `compose.prod.yaml` | Services, and the changes to them for production |
 | `MILESTONE_*.md` | Detailed design of each delivered product step |

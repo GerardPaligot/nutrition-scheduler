@@ -73,9 +73,9 @@ They do not cover nginx, the Docker images, the frontend, or the migration of a 
 - **Working directory:** `frontend/`
 - **Prerequisites:** Node 24 or later, and `npm ci`
 
-The command runs `tsc --noEmit` on the `.ts` files in `src/` and `tests/`, and on the `.ts` files directly in `frontend/`.
+The command runs `tsc --noEmit` on the `.ts` and `.tsx` files in `src/`, the `.ts` files in `tests/`, and the `.ts` files directly in `frontend/`. It covers every React component.
 
-It does not check the contents of `.astro` files. A type error in the frontmatter of `index.astro` passes both this check and `npm run build`.
+It does not check the inline theme script in `index.html`. `npm run build` does not check types, so a type error passes the build.
 
 ## Frontend unit tests
 
@@ -83,9 +83,9 @@ It does not check the contents of `.astro` files. A type error in the frontmatte
 - **Working directory:** `frontend/`
 - **Prerequisites:** Node 24 or later, and `npm ci`
 
-Vitest runs `src/**/*.test.ts` in Node. The tests cover the API client with a fake `fetch`, and the `*-model.ts` modules.
+Vitest runs `src/**/*.test.ts` in Node. The tests cover the API client with a fake `fetch`, the `*-model.ts` modules, and the URL fragments in `route.ts`.
 
-They do not cover the modules that update the page, such as `planner.ts` and `recipes.ts`. They do not check types, render `.astro` files, or call the real API.
+They do not render React components, check types, or call the real API. The browser smoke test covers the components.
 
 ## Full browser smoke test
 
@@ -104,7 +104,9 @@ When it exits, the script removes its containers, network, and database volume. 
 
 The script uses `HOUSEHOLD_TIMEZONE` from `.env` if you set it there. If the value is not a valid timezone, the backend exits at startup and the smoke test fails. The script sets its own values for the other variables that Compose reads.
 
-The smoke test does not cover HTTPS, secure cookies, your other `.env` values, browsers other than Chromium or Chrome, or an upgrade of existing data. It does not compare screenshots, so look at any visual change yourself. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_DEVICES_SCREENSHOT`, `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, and `SMOKE_SHOPPING_SCREENSHOT` to an absolute file path.
+`interface.spec.ts` covers what all the screens share: phone navigation at 360 px, the theme, keyboard use of the meal dialog, failed requests, and unsaved input. The other files each cover one area of the product.
+
+The smoke test does not cover HTTPS, secure cookies, your other `.env` values, browsers other than Chromium or Chrome, or an upgrade of existing data. It does not compare screenshots or measure color contrast. Look at any visual change yourself, in both themes, on a wide screen and at 360 px. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_DEVICES_SCREENSHOT`, `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, and `SMOKE_SHOPPING_SCREENSHOT` to an absolute file path.
 
 ## Where to add a test
 
@@ -112,8 +114,14 @@ The smoke test does not cover HTTPS, secure cookies, your other `.env` values, b
 | --- | --- | --- |
 | Backend logic without a database | `backend/src/test/kotlin/nutrition/` | Add to the test file for that area, such as `PlannerTest.kt`. |
 | SQL, migrations, or API routes | `backend/src/test/kotlin/nutrition/` | Add to `PostgresIntegrationTest.kt`. A new class needs `@Tag("postgres")`, or `./gradlew test` runs it. |
-| Frontend logic without a page | `frontend/src/scripts/*.test.ts` | Put the test beside the module that it tests. |
+| Frontend logic without a page | `frontend/src/**/*.test.ts` | Put the test beside the module that it tests. |
 | A user flow in the browser | `frontend/tests/*.spec.ts` | Files run in parallel against one shared household, so use names and dates that no other test uses. |
+
+Base UI controls need the helpers in `frontend/tests/fixtures.ts`:
+
+- `chooseOption` chooses from a select by visible text. Playwright's `selectOption` works only on native selects.
+- `confirmRemoval` answers a removal question. The page does not use browser dialogs.
+- A number field is a text input, so find it with `getByRole('textbox')` or `getByLabel`.
 
 To check data after the restart, include `survives a restart` in the test name. Skip the test unless `SMOKE_RESTART_CHECK` is set, as `recipes.spec.ts` does.
 
@@ -123,4 +131,3 @@ To check data after the restart, include `survives a restart` in the test name. 
 - A failed check on a pull request does not block the merge.
 - There is no configured linter or formatter.
 - `./gradlew test` excludes the PostgreSQL tests. Run `./gradlew integrationTest` separately.
-- `tsc --noEmit` does not check the contents of `.astro` files.
