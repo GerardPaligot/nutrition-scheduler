@@ -420,6 +420,14 @@ class PostgresIntegrationTest {
             assertEquals(amount("0", "G"), credited.jsonObject().getValue("toBuy"))
             changeBatch(4, "2030-01-21", 18)
             assertEquals(amount("200", "G"), shoppingLines(cookie, week).getValue("Pasta MASS").getValue("toBuy"))
+
+            // Five of twelve portions need 333 1/3 g. A credit saved as 333.334 g would later leave 333.333 g to buy.
+            changeBatch(5, "2030-01-21", 5)
+            val fraction = haveEnough(cookie, csrf, week, shoppingLines(cookie, week).getValue("Pasta MASS")).jsonObject()
+            assertEquals(amount("333.334", "G"), fraction.getValue("atHome"))
+            assertEquals(amount("0", "G"), fraction.getValue("toBuy"))
+            changeBatch(6, "2030-01-21", 10)
+            assertEquals(amount("333.334", "G"), shoppingLines(cookie, week).getValue("Pasta MASS").getValue("toBuy"))
         }
     }
 

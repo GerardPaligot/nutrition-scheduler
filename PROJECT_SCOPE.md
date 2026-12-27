@@ -39,7 +39,7 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - Generate a list for a selected range of cook dates. Count each batch in that range once, including all portions being prepared in that batch.
 - Sum scaled quantities for the same ingredient in compatible units. Show each line’s required quantity, amount already available at home, and quantity to buy.
 - Let the user enter an amount already available or choose **Have enough**. The quantity to buy is `max(required − already available, 0)`.
-- Save these edits with the shopping list. If the user changes the plan and refreshes the list, keep the amount already entered and recalculate the quantity to buy. **Have enough** credits the current required quantity, so additional demand can show up on a later refresh.
+- Save these edits with the shopping list for the selected date range. Another range is another list, with its own amounts already available. If the user changes the plan and refreshes the list, keep the amount already entered and recalculate the quantity to buy. **Have enough** credits the current required quantity, so additional demand can show up on a later refresh.
 
 ## Technical components
 
