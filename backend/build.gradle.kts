@@ -18,6 +18,8 @@ dependencies {
     implementation("org.postgresql:postgresql:42.7.15")
     implementation("com.zaxxer:HikariCP:6.3.3")
     implementation("org.flywaydb:flyway-database-postgresql:12.9.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("org.jsoup:jsoup:1.24.1")
     runtimeOnly("ch.qos.logback:logback-classic:1.5.32")
     testImplementation(kotlin("test-junit5"))
     testImplementation("io.ktor:ktor-server-test-host:$ktor")

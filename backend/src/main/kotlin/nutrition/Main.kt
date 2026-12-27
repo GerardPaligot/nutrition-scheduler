@@ -48,7 +48,12 @@ fun main(args: Array<String>) {
     }.start(wait = true)
 }
 
-internal fun Application.module(database: Database, web: WebAccess, plannerCalendar: PlannerCalendar = PlannerCalendar()) {
+internal fun Application.module(
+    database: Database,
+    web: WebAccess,
+    plannerCalendar: PlannerCalendar = PlannerCalendar(),
+    pages: PageFetcher = PageFetcher(),
+) {
     install(ContentNegotiation) { json(kotlinx.serialization.json.Json { encodeDefaults = true }) }
     install(StatusPages) {
         exception<ApiError> { call, error -> call.respond(error.status, ErrorResponse(error.message)) }
@@ -71,6 +76,7 @@ internal fun Application.module(database: Database, web: WebAccess, plannerCalen
             accessRoutes(database, web)
             memberRoutes(database, web)
             recipeRoutes(database, web)
+            recipeImportRoutes(database, web, pages)
             plannerRoutes(database, web, plannerCalendar)
             batchRoutes(database, web, plannerCalendar)
             shoppingRoutes(database, web, plannerCalendar)

@@ -74,6 +74,70 @@ class PostgresIntegrationTest {
     }
 
     @Test
+    fun `a recipe import needs a paired device and saves nothing`() = withHouseholds { database ->
+        TestSite {
+            if (requestURI.path == "/unauthorized") send(401)
+            else send(200, savedPage("french.html"), "Content-Type" to "text/html")
+        }.use { site ->
+            testApplication {
+                application { module(database, WebAccess(origin), pages = PageFetcher { true }) }
+                val (cookie, csrf) = pair(database, "Main household")
+                suspend fun import(link: String, from: String = origin, account: String = cookie, token: String = csrf) =
+                    client.post("/api/recipes/import") {
+                        writeHeaders(from, account, token)
+                        setBody("""{"url":"$link"}""")
+                    }
+
+                assertEquals(HttpStatusCode.Unauthorized, import(site.url, account = "nutrition_device=unknown").status)
+                assertEquals(HttpStatusCode.Forbidden, import(site.url, from = "https://other.example").status)
+                assertEquals(HttpStatusCode.Forbidden, import(site.url, token = "wrong").status)
+                assertTrue(site.requests.isEmpty())
+
+                val imported = import("${site.url}/french.html")
+                assertEquals(HttpStatusCode.OK, imported.status)
+                val draft = imported.jsonObject()
+                assertEquals(setOf("name", "basePortions", "ingredients", "steps"), draft.keys)
+                assertEquals(4, draft.getValue("basePortions").jsonPrimitive.int)
+                val ingredients = draft.getValue("ingredients").jsonArray
+                assertEquals(
+                    Json.parseToJsonElement("""{"text":"800 g de pâtes","line":{"name":"pâtes","quantity":"800","unit":"G"}}"""),
+                    ingredients.first(),
+                )
+                assertEquals(Json.parseToJsonElement("""{"text":"sel","line":null}"""), ingredients.last())
+                val headers = site.requests.single().headers.toString()
+                assertFalse(cookie.substringAfter('=') in headers || csrf in headers || origin in headers)
+
+                val refused = import("${site.url}/unauthorized")
+                assertEquals(HttpStatusCode.UnprocessableEntity, refused.status)
+                assertEquals("The website did not send this page (error 401).",
+                    refused.jsonObject().getValue("message").jsonPrimitive.content)
+                assertEquals(HttpStatusCode.BadRequest, import("recipe").status)
+
+                for (path in listOf("/api/recipes", "/api/ingredients")) {
+                    assertEquals("[]", client.get(path) { header(HttpHeaders.Cookie, cookie) }.bodyAsText())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the application refuses to import from an internal address`() = withHouseholds { database ->
+        TestSite { send(200, savedPage("french.html")) }.use { site ->
+            testApplication {
+                application { module(database, WebAccess(origin)) }
+                val (cookie, csrf) = pair(database, "Main household")
+                val refused = client.post("/api/recipes/import") {
+                    writeHeaders(origin, cookie, csrf)
+                    setBody("""{"url":"${site.url}"}""")
+                }
+                assertEquals(HttpStatusCode.UnprocessableEntity, refused.status)
+                assertEquals("Only public web pages can be imported.", refused.jsonObject().getValue("message").jsonPrimitive.content)
+                assertTrue(site.requests.isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun `planner reads by week and accepts only one of two simultaneous edits`() = withHouseholds { database ->
         testApplication {
             application { module(database, WebAccess(origin)) }
