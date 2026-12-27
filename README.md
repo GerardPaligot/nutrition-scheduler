@@ -19,7 +19,7 @@ To change the code, start with the [agent and contributor guide](AGENTS.md). The
 
 If you lose access to the managing browser, print a new link with `docker compose exec backend /app/bin/nutrition-scheduler manager-key`.
 
-The local example binds the web entry point to loopback. Set `HOUSEHOLD_TIMEZONE` in `.env` if your planner should use a timezone other than Europe/Paris. Set `APP_BIND_ADDRESS` and `APP_ORIGIN` to match the address you intend to test from a second device. Use the exact public HTTPS origin for VPS hosting so the app issues secure cookies. PostgreSQL data lives in the Compose volume.
+The local example binds the web entry point to loopback. Set `HOUSEHOLD_TIMEZONE` in `.env` if your planner should use a timezone other than Europe/Paris. Set `APP_BIND_ADDRESS` and `APP_ORIGIN` to match the address you intend to test from a second device. Use the exact public HTTPS origin for VPS hosting so the app issues secure cookies and the browser can keep the screen on in cooking mode. A second device on plain HTTP always shows the warning that its screen may turn off. PostgreSQL data lives in the Compose volume.
 
 ### Change the interface with live updates
 

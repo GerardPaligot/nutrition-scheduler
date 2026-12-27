@@ -125,4 +125,21 @@ class ShoppingTest {
         val volume = assertFailsWith<ApiError> { atHomeQuantity(Amount("1", IngredientUnit.L), MeasurementFamily.MASS) }
         assertEquals(HttpStatusCode.BadRequest, volume.status)
     }
+
+    @Test
+    fun `cooking quantities keep the recipe lines and use the units of the shopping list`() {
+        val recipe = listOf(IngredientDraft("Pasta", "800", IngredientUnit.G), IngredientDraft("Onion", "1"),
+            IngredientDraft("Flour", "1.5", IngredientUnit.KG), IngredientDraft("Milk", "2400", IngredientUnit.ML),
+            IngredientDraft("Pasta", "50", IngredientUnit.G))
+        assertEquals(listOf(IngredientDraft("Pasta", "400", IngredientUnit.G), IngredientDraft("Onion", "0.5"),
+            IngredientDraft("Flour", "750", IngredientUnit.G), IngredientDraft("Milk", "1.2", IngredientUnit.L),
+            IngredientDraft("Pasta", "25", IngredientUnit.G)), scaledIngredients(recipe, 6, 12))
+    }
+
+    @Test
+    fun `cooking quantities are rounded up only for display`() {
+        val recipe = listOf(IngredientDraft("Onion", "1"), IngredientDraft("Flour", "1", IngredientUnit.KG))
+        assertEquals(listOf("0.334", "333.334"), scaledIngredients(recipe, 1, 3).map { it.quantity })
+        assertEquals(recipe, scaledIngredients(recipe, 3, 3))
+    }
 }

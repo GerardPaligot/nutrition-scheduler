@@ -16,6 +16,10 @@ The steps follow the [implementation sequence](../../PROJECT_SCOPE.md#implementa
 
 "Delivered" means that the code is in the repository and that automated tests cover the step. It does not mean that the running release includes the step.
 
+## Other delivered work
+
+- **Cooking mode** ([issue 26](https://github.com/GerardPaligot/nutrition-scheduler/issues/26)) shows a planned batch step by step, with its quantities already scaled. The [cooking mode rules](../../PROJECT_SCOPE.md#cooking-mode) define it.
+
 ## Next product step
 
 The five steps of the project scope are delivered. The maintainer approved [issue #22](https://github.com/GerardPaligot/nutrition-scheduler/issues/22) as the next addition to the shopping list. It covers ticked items, added items, and store sections. That issue also adds these features to the project scope.

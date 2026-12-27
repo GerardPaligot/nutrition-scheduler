@@ -25,6 +25,11 @@ export function cookingRoute(date: string, id?: number) {
   return `cooking/${date}${id === undefined ? '' : `/${id}`}`;
 }
 
+/** Opens the form that marks a batch cooked, and saves nothing. */
+export function markCookedRoute(date: string, id: number) {
+  return `${cookingRoute(date, id)}/mark-cooked`;
+}
+
 export function batchChoices(batches: Batch[], recipeId: number, currentBatchId?: number | null) {
   return batches.filter((batch) => (batch.recipeId !== null && batch.recipeId === recipeId) ||
     (batch.cookedYield !== null && (batch.portions.unassigned > 0 || batch.id === currentBatchId)));

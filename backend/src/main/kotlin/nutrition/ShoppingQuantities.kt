@@ -107,6 +107,13 @@ internal class ExactQuantity private constructor(val numerator: BigInteger, val 
     }
 }
 
+/** The lines of a recipe for a batch, in the order of the recipe. Repeated ingredients stay on their own lines. */
+internal fun scaledIngredients(ingredients: List<IngredientDraft>, portions: Long, basePortions: Int): List<IngredientDraft> =
+    ingredients.map {
+        val scaled = ExactQuantity.scaled(it.quantity.toBigDecimal(), it.unit, portions, basePortions).amount(it.unit.family)
+        IngredientDraft(it.name, scaled.quantity, scaled.unit)
+    }
+
 internal fun ingredientTotals(batches: List<ShoppingBatch>, recipes: Map<Long, ShoppingRecipe>): Map<IngredientKey, IngredientTotal> {
     val totals = mutableMapOf<IngredientKey, IngredientTotal>()
     for (batch in batches) {

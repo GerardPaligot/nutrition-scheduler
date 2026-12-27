@@ -231,6 +231,60 @@ class PostgresIntegrationTest {
     }
 
     @Test
+    fun `the cooking guide scales a planned batch and refuses one that cannot be cooked`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val (cookie, csrf) = pair(database, "Main household")
+            val (foreign, _) = pair(database, "Other household")
+
+            suspend fun create(path: String, body: String): JsonObject {
+                val response = client.post(path) {
+                    writeHeaders(origin, cookie, csrf)
+                    setBody(body)
+                }
+                assertEquals(HttpStatusCode.Created, response.status)
+                return response.jsonObject()
+            }
+            val recipe = create("/api/recipes", """{"name":"Bolognese","basePortions":12,"ingredients":[
+                {"name":"Pasta","quantity":"800","unit":"G"},{"name":"Onion","quantity":"1"}],"steps":["Boil","Serve"]}""")
+            val diner = create("/api/members", """{"name":"Lou","role":"ADULT"}""").getValue("id").jsonPrimitive.long
+            val meal = create("/api/planner/meals", Json.encodeToString(MealDraft("2020-06-01", MealSlot.DINNER,
+                recipe.getValue("id").jsonPrimitive.long, listOf(diner), 6, newCookDate = "2020-06-01")))
+            val path = "/api/batches/${meal["batchId"]}"
+            suspend fun guide(account: String) = client.get("$path/cooking") { header(HttpHeaders.Cookie, account) }
+
+            val planned = guide(cookie)
+            assertEquals(HttpStatusCode.OK, planned.status)
+            assertEquals(Json.parseToJsonElement("""{"batchId":${meal["batchId"]},"name":"Bolognese","cookDate":"2020-06-01",
+                "portions":6,"basePortions":12,"batchVersion":1,"recipeVersion":1,"steps":["Boil","Serve"],"ingredients":[
+                {"name":"Pasta","quantity":"400","unit":"G"},{"name":"Onion","quantity":"0.5","unit":"COUNT"}]}"""),
+                Json.parseToJsonElement(planned.bodyAsText()))
+            assertEquals(HttpStatusCode.NotFound, guide(foreign).status)
+            assertEquals(HttpStatusCode.Unauthorized, client.get("$path/cooking").status)
+
+            val removed = client.delete("/api/planner/meals/${meal["id"]}?version=1") { writeHeaders(origin, cookie, csrf) }
+            assertEquals(HttpStatusCode.NoContent, removed.status)
+            val empty = guide(cookie)
+            assertEquals(HttpStatusCode.Conflict, empty.status)
+            assertContains(empty.bodyAsText(), "Assign meals or set a fixed yield")
+
+            suspend fun version() = client.get(path) { header(HttpHeaders.Cookie, cookie) }.jsonObject()["version"]
+            assertEquals(HttpStatusCode.OK, client.put(path) {
+                writeHeaders(origin, cookie, csrf)
+                setBody("""{"cookDate":"2020-06-01","fixedYield":3,"version":${version()}}""")
+            }.status)
+            assertEquals("200", guide(cookie).jsonObject().getValue("ingredients").jsonArray.first().jsonObject.getValue("quantity").jsonPrimitive.content)
+            assertEquals(HttpStatusCode.OK, client.post("$path/cook") {
+                writeHeaders(origin, cookie, csrf)
+                setBody("""{"cookDate":"2020-06-01","cookedYield":3,"version":${version()}}""")
+            }.status)
+            val cooked = guide(cookie)
+            assertEquals(HttpStatusCode.Conflict, cooked.status)
+            assertContains(cooked.bodyAsText(), "already been cooked")
+        }
+    }
+
+    @Test
     fun `shopping selects by inclusive cook dates and flags recipe-only meals`() = withHouseholds { database ->
         testApplication {
             val calendar = PlannerCalendar(clock = Clock.fixed(Instant.parse("2026-11-30T10:00:00Z"), ZoneOffset.UTC))
