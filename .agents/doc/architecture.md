@@ -48,8 +48,8 @@ The backend is one Kotlin package, with one file per feature. A feature file hol
 | [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) | Recipes and the ingredient catalog under `/api/recipes` and `/api/ingredients`. It also builds the recipe snapshot of a cooked batch and loads recipes for the shopping list. |
 | [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt) | Weekly meals, diners, and links from meals to batches under `/api/planner`. `PlannerCalendar` determines today's date and the start of a week. |
 | [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) | Cooking batches under `/api/batches`: portion totals, planned edits, row locks, and the change to cooked. |
-| [`Shopping.kt`](../../backend/src/main/kotlin/nutrition/Shopping.kt) | `/api/shopping`: the date range, and the batches and meals that the list uses. |
-| [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) | Scaling, unit conversion, and totals for ingredients. It has no database or HTTP code. |
+| [`Shopping.kt`](../../backend/src/main/kotlin/nutrition/Shopping.kt) | `/api/shopping`: the date range, the batches and meals that the list uses, and the saved quantities at home. |
+| [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) | Scaling, unit conversion, totals, and quantities to buy for ingredients. It has no database or HTTP code. |
 
 `Database.query` runs each JDBC transaction on `Dispatchers.IO`. Reads that combine several queries set the `REPEATABLE READ` isolation level, so that a concurrent edit cannot mix old and new rows.
 
@@ -94,14 +94,16 @@ Each kind of state has one owner:
 
 The tables are defined by the [migrations](../../backend/src/main/resources/db/migration/).
 
-- A **household** has devices, pairing keys, members, ingredients, recipes, meal assignments, and cooking batches. A device opens the planner. A member eats meals. The two are not linked.
+- A **household** has devices, pairing keys, members, ingredients, recipes, meal assignments, cooking batches, and shopping lists. A device opens the planner. A member eats meals. The two are not linked.
 - A **device** is a browser that used a pairing key. The database stores a hash of its token, and its CSRF token. It stays paired until a managing device removes it, or until its cookie is 400 days old. Each page load renews the cookie.
 - A **pairing key** works once, for ten minutes. The database stores only its hash. A key from `provision` or `manager-key` pairs a managing device, which can pair and remove others. A key from the **Household** screen pairs a device that cannot.
 - A **recipe** has ordered ingredient lines and ordered steps. Each line refers to an ingredient in the household catalog. The catalog identifies an ingredient by its lowercase, Unicode-normalized name.
 - A **meal assignment** has a date, a slot, and one or more members as diners. It refers to either a recipe or a batch, never both. A check constraint in [`V6__cooking_batches.sql`](../../backend/src/main/resources/db/migration/V6__cooking_batches.sql) enforces this rule.
 - A **cooking batch** can supply several meal assignments. It refers to a recipe while it is planned, and holds a snapshot after it is cooked.
 
-A shopping list is not stored. The backend calculates it for each request.
+- A **shopping list** belongs to one household and one date range. It holds the quantities at home, each attached to an ingredient and a measurement family. Another range is another list. The backend creates the list with its first entry.
+
+The required quantities and the quantities to buy are not stored. The backend calculates them for each request. An entry whose ingredient is no longer required stays stored but does not appear.
 
 ## Cooking batch lifecycle
 
@@ -137,10 +139,11 @@ Pairing checks only the origin and the key, because the device has no CSRF token
 
 ### Reject stale updates
 
-Recipes, meals, and batches have a `version` column. The client sends the version it loaded, and the backend returns 409 when that version is stale. Each successful update increments the version.
+Recipes, meals, batches, and quantities at home have a `version` column. The client sends the version it loaded, and the backend returns 409 when that version is stale. Each successful update increments the version.
 
 - **Recipes and meals.** The `UPDATE` statement matches the version in its `WHERE` clause. See the `PUT` route in [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) and `checkMealWrite` in [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt).
 - **Batches.** `editPlannedBatch` in [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) locks the row, then compares the version.
+- **Quantities at home.** A line without an entry has version 0. Clearing an entry keeps its row and increments its version, so that an older form still gets a conflict after a new entry. **Have enough** also returns 409 when the required quantity on screen is no longer the current one.
 
 Deleting a meal or a batch also requires its version, as a query parameter. Every write to a meal in an existing batch increments the version of that batch, through `lockBatches` and `bumpBatchVersions`. This includes a change to the diners or portions that keeps the same batch. A move between batches increments both versions. A batch form that was open before the meal changed therefore gets a conflict.
 
@@ -157,6 +160,7 @@ Update the matching Exposed table in the feature file. The application does not 
 Never convert an ingredient quantity to a floating-point number.
 
 - The API sends and receives quantities as decimal strings. [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) parses them to `BigDecimal`, and [`V4__recipes.sql`](../../backend/src/main/resources/db/migration/V4__recipes.sql) stores them as `DECIMAL(15,6)`.
-- `ExactQuantity` in [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) scales and adds quantities as fractions of integers.
+- `ExactQuantity` in [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) scales, adds, and subtracts quantities as fractions of integers.
+- `shopping_list_at_home` stores the numerator and the denominator of each quantity at home, in grams, milliliters, or counts. **Have enough** can credit a quantity that has no exact decimal form.
 - Only `ExactQuantity.display` rounds. It rounds up to three decimal places, after all batches are added.
 - [`recipe-model.ts`](../../frontend/src/scripts/recipe-model.ts) keeps quantities as strings and adds the unit label.

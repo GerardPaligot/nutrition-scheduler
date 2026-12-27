@@ -57,7 +57,7 @@ The frontend and backend will run on the VPS. Choose the runtime, storage engine
 
 Complete each step through the normal application flow. Verify the calculation or validation rules where applicable and confirm saved changes survive reopening the application before moving on.
 
-The [first milestone plan](MILESTONE_01.md) covers household access and the recipe library. The [second milestone plan](MILESTONE_02.md) covers weekly meal assignments. The [third milestone plan](MILESTONE_03.md) covers cooking batches and leftovers. The [fourth milestone plan](MILESTONE_04.md) covers shopping list generation.
+The [first milestone plan](MILESTONE_01.md) covers household access and the recipe library. The [second milestone plan](MILESTONE_02.md) covers weekly meal assignments. The [third milestone plan](MILESTONE_03.md) covers cooking batches and leftovers. The [fourth milestone plan](MILESTONE_04.md) covers shopping list generation. The [fifth milestone plan](MILESTONE_05.md) covers shopping list edits.
 
 | Step | Deliverable | Acceptance checks |
 | --- | --- | --- |

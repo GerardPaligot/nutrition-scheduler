@@ -12,20 +12,13 @@ The steps follow the [implementation sequence](../../PROJECT_SCOPE.md#implementa
 | 2. Weekly meal assignments | Delivered | [Milestone 2](../../MILESTONE_02.md) |
 | 3. Cooking batches | Delivered | [Milestone 3](../../MILESTONE_03.md) |
 | 4. Shopping list generation | Delivered | [Milestone 4](../../MILESTONE_04.md) |
-| 5. Shopping list edits | Next | Not written yet |
+| 5. Shopping list edits | Delivered | [Milestone 5](../../MILESTONE_05.md), [issue #21](https://github.com/GerardPaligot/nutrition-scheduler/issues/21) |
 
 "Delivered" means that the code is in the repository and that automated tests cover the step. It does not mean that the running release includes the step.
 
 ## Next product step
 
-Step 5 lets parents adjust the generated shopping list. It covers:
-
-- the amount of each ingredient already at home
-- the **Have enough** choice
-- the quantity to buy
-- adjustments that stay saved when the list is refreshed
-
-The [shopping list rules](../../PROJECT_SCOPE.md#shopping-list) and the [milestone 4 boundary](../../MILESTONE_04.md#milestone-boundary) define the limits of this step.
+The five steps of the project scope are delivered. The maintainer approved [issue #22](https://github.com/GerardPaligot/nutrition-scheduler/issues/22) as the next addition to the shopping list. It covers ticked items, added items, and store sections. That issue also adds these features to the project scope.
 
 ## Deployment
 
