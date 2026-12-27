@@ -1,15 +1,18 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
-import { useState } from 'react';
-import { DateInput, Form } from '../components/fields';
+import { useRef, useState } from 'react';
+import { Choice, DateInput, Form, TextInput } from '../components/fields';
 import { Loaded } from '../components/Loaded';
 import { Button, Empty, LinkButton, Message, Panel, Status } from '../components/ui';
-import { queries } from '../data';
+import { queries, useSave } from '../data';
 import { navigate } from '../route';
+import { errorMessage, isOutdated } from '../scripts/api';
 import { cookingRoute, portionLabel } from '../scripts/batch-model';
 import { dayLabel, mealSlots, weekRoute } from '../scripts/planner-model';
-import { formatQuantity } from '../scripts/recipe-model';
-import { shoppingRangeProblem, shoppingRoute, type ShoppingList, type ShoppingRange } from '../scripts/shopping-model';
+import { decimalText, formatQuantity, type IngredientUnit } from '../scripts/recipe-model';
+import {
+  atHomeForm, lineLabel, shoppingRangeProblem, shoppingRoute, unitOptions, type ShoppingLine, type ShoppingList, type ShoppingRange,
+} from '../scripts/shopping-model';
 import { useDraft } from '../useDraft';
 
 export function Shopping({ path }: { path: string }) {
@@ -41,7 +44,8 @@ export function Shopping({ path }: { path: string }) {
         </div>
         <Message role="alert">{problem}</Message>
       </Form>
-      <Loaded query={list}>{(data) => <Results list={data} />}</Loaded>
+      {/* The key drops unsaved input with its list, so that it is never saved in another one. */}
+      <Loaded query={list}>{(data) => <Results key={shoppingRoute(data)} list={data} />}</Loaded>
     </section>
   );
 }
@@ -49,22 +53,12 @@ export function Shopping({ path }: { path: string }) {
 function Results({ list }: { list: ShoppingList }) {
   const notes = list.batches.length > 0 || list.unbatchedMeals.length > 0;
   return (
-    <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${notes ? 'lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''}`}>
+    <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${notes ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
       <Panel title="Ingredients required">
         {list.ingredients.length === 0 ? <Empty>No ingredients required for this date range.</Empty> : (
-          <table className="w-full border-collapse text-left">
-            <thead className="text-sm text-muted">
-              <tr className="border-b border-line"><th scope="col" className="px-4 py-2 font-medium">Ingredient</th><th scope="col" className="px-4 py-2 text-right font-medium">Required</th></tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {list.ingredients.map((ingredient) => (
-                <tr key={`${ingredient.ingredientId}-${ingredient.family}`}>
-                  <th scope="row" className="px-4 py-2.5 font-medium wrap-anywhere">{ingredient.name}</th>
-                  <td className="px-4 py-2.5 text-right whitespace-nowrap tabular-nums">{formatQuantity(ingredient)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ul className="@container divide-y divide-line">
+            {list.ingredients.map((line) => <IngredientItem key={`${line.ingredientId}-${line.family}`} line={line} list={list} />)}
+          </ul>
         )}
       </Panel>
       {notes && (
@@ -98,6 +92,88 @@ function Results({ list }: { list: ShoppingList }) {
         </div>
       )}
     </div>
+  );
+}
+
+function IngredientItem({ line, list: { start, end } }: { line: ShoppingLine; list: ShoppingList }) {
+  const client = useQueryClient();
+  const editButton = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const draft = useDraft(atHomeForm(line));
+  const save = useSave<ShoppingLine>('atHome');
+  const { ingredientId, family } = line;
+  const label = lineLabel(line);
+
+  function close() {
+    draft.reset();
+    save.reset();
+    setOpen(false);
+  }
+
+  function closeForm() {
+    close();
+    editButton.current?.focus();
+  }
+
+  function saveAtHome(quantity: string | null) {
+    const { unit, version } = draft.value;
+    const atHome = quantity === null ? null : { quantity: decimalText(quantity), unit };
+    save.mutate({ path: '/shopping/at-home', method: 'PUT', body: { start, end, ingredientId, family, version, atHome } }, { onSuccess: closeForm });
+  }
+
+  function haveEnough() {
+    const { required, version } = line;
+    save.mutate({ path: '/shopping/have-enough', method: 'POST', body: { start, end, ingredientId, family, version, required } }, { onSuccess: close });
+  }
+
+  async function reload() {
+    await client.invalidateQueries({ queryKey: ['shopping'] });
+    draft.reset();
+    save.reset();
+    editButton.current?.focus();
+  }
+
+  return (
+    <li className="grid gap-3 px-4 py-3">
+      <div className="grid items-center gap-x-4 gap-y-2 @md:grid-cols-[minmax(0,1fr)_auto] @[40rem]:grid-cols-[minmax(0,1fr)_17rem_auto]">
+        <p className="font-medium wrap-anywhere">{line.name}</p>
+        <dl className="grid grid-cols-[4fr_4fr_5fr] items-baseline gap-x-2 tabular-nums @md:col-span-2 @md:row-start-2 @[40rem]:col-span-1 @[40rem]:col-start-2 @[40rem]:row-start-1">
+          <div><dt className="text-xs text-muted">Required</dt><dd className="wrap-anywhere">{formatQuantity(line.required)}</dd></div>
+          <div><dt className="text-xs text-muted">At home</dt><dd className="wrap-anywhere">{line.atHome ? formatQuantity(line.atHome) : 'None'}</dd></div>
+          <div><dt className="text-xs text-muted">To buy</dt><dd className="text-lg/6 font-semibold wrap-anywhere">{formatQuantity(line.toBuy)}</dd></div>
+        </dl>
+        <div className="flex flex-wrap gap-2 @md:col-start-2 @md:row-start-1 @[40rem]:col-start-3">
+          <Button
+            ref={editButton} aria-expanded={open} aria-label={`Edit what is at home: ${label}`} disabled={save.isPending}
+            onClick={open ? closeForm : () => setOpen(true)}
+          >Edit</Button>
+          <Button aria-label={`Have enough: ${label}`} disabled={save.isPending || line.toBuy.quantity === '0'} onClick={haveEnough}>Have enough</Button>
+        </div>
+      </div>
+      {open && (
+        <Form
+          aria-label={`At home: ${label}`} pending={save.isPending} className="grid gap-3"
+          onSave={() => draft.edited ? saveAtHome(draft.value.quantity) : closeForm()}
+        >
+          <div className="grid grid-cols-[minmax(0,1fr)_6rem] items-end gap-3 @xl:grid-cols-[12rem_6rem]">
+            <TextInput
+              label="Quantity at home" inputMode="decimal" autoComplete="off" autoFocus value={draft.value.quantity}
+              onChange={(event) => draft.change(() => ({ quantity: event.target.value }))}
+            />
+            {family !== 'COUNT' && (
+              <Choice label="Unit" options={unitOptions(family)} value={draft.value.unit} onChange={(unit) => draft.change(() => ({ unit: unit as IngredientUnit }))} />
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" look="primary" disabled={save.isPending}>Save</Button>
+            {line.atHome && <Button disabled={save.isPending} onClick={() => saveAtHome(null)}>Clear</Button>}
+            <Button disabled={save.isPending} onClick={closeForm}>Cancel</Button>
+          </div>
+        </Form>
+      )}
+      <Message role="alert">{save.isError && errorMessage(save.error)}</Message>
+      {isOutdated(save.error) && <Button className="justify-self-start" onClick={() => void reload()}>Reload list</Button>}
+    </li>
   );
 }
 

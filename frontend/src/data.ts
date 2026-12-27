@@ -68,6 +68,7 @@ const affected = {
   recipe: ['recipe'],
   meal: ['planner', 'cooking'],
   batch: ['cooking'],
+  atHome: ['shopping'],
 };
 
 /**
