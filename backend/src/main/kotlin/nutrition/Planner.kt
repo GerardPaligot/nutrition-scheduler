@@ -97,7 +97,7 @@ internal data class MealInput(
 )
 
 @Serializable
-private data class PlannedWeek(val weekStart: String, val today: String, val meals: List<MealAssignment>)
+internal data class PlannedWeek(val weekStart: String, val today: String, val meals: List<MealAssignment>)
 
 internal class PlannerCalendar(
     private val timezone: ZoneId = ZoneId.of("Europe/Paris"),
@@ -152,13 +152,16 @@ internal fun mealAssignments(household: Long, filter: Op<Boolean>): List<MealAss
     }
 }
 
+internal fun plannedMeals(household: Long, monday: LocalDate): List<MealAssignment> =
+    mealAssignments(household, (MealAssignments.mealDate greaterEq monday) and (MealAssignments.mealDate less monday.plusDays(7)))
+
 private fun checkMealDiners(household: Long, meal: MealInput) {
     val dinerCount = Members.select(Members.id)
         .where { (Members.householdId eq household) and (Members.id inList meal.dinerIds) }.count()
     if (dinerCount != meal.dinerIds.size.toLong()) invalid("Select diners from this household.")
 }
 
-private data class SavedMealSource(val recipeId: Long? = null, val batchId: Long? = null)
+internal data class SavedMealSource(val recipeId: Long? = null, val batchId: Long? = null)
 
 private fun resolveMealSource(
     household: Long,
@@ -191,6 +194,21 @@ private fun addMealDiners(household: Long, mealId: Long, members: Set<Long>) {
     }
 }
 
+internal fun insertMeal(
+    household: Long, date: LocalDate, slot: MealSlot, source: SavedMealSource, diners: Set<Long>, portions: Int?,
+): Long {
+    val id = MealAssignments.insert {
+        it[householdId] = household
+        it[mealDate] = date
+        it[MealAssignments.slot] = slot
+        it[recipeId] = source.recipeId
+        it[batchId] = source.batchId
+        it[portionOverride] = portions
+    }[MealAssignments.id]
+    addMealDiners(household, id, diners)
+    return id
+}
+
 private fun mealScope(household: Long, id: Long) =
     (MealAssignments.householdId eq household) and (MealAssignments.id eq id)
 
@@ -210,8 +228,7 @@ internal fun Route.plannerRoutes(database: Database, web: WebAccess, calendar: P
         val monday = calendar.weekStart(call.request.queryParameters["week"], today)
         val meals = database.query {
             exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            mealAssignments(access.householdId,
-                (MealAssignments.mealDate greaterEq monday) and (MealAssignments.mealDate less monday.plusDays(7)))
+            plannedMeals(access.householdId, monday)
         }
         call.respond(PlannedWeek(monday.toString(), today.toString(), meals))
     }
@@ -224,15 +241,7 @@ internal fun Route.plannerRoutes(database: Database, web: WebAccess, calendar: P
             val batches = lockBatches(household, (meal.source as? MealSource.Batch)?.id)
             checkMealDiners(household, meal)
             val source = resolveMealSource(household, meal.source, null, batches)
-            val id = MealAssignments.insert {
-                it[householdId] = access.householdId
-                it[mealDate] = meal.date
-                it[slot] = meal.slot
-                it[recipeId] = source.recipeId
-                it[batchId] = source.batchId
-                it[portionOverride] = meal.portionOverride
-            }[MealAssignments.id]
-            addMealDiners(access.householdId, id, meal.dinerIds)
+            val id = insertMeal(household, meal.date, meal.slot, source, meal.dinerIds, meal.portionOverride)
             bumpBatchVersions(batches.values)
             mealAssignments(access.householdId, MealAssignments.id eq id).single()
         }

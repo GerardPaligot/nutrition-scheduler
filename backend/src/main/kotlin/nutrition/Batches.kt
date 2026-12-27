@@ -16,6 +16,8 @@ internal object CookingBatches : Table("cooking_batches") {
     val id = long("id").autoIncrement()
     val householdId = reference("household_id", Households.id)
     val recipeId = reference("recipe_id", Recipes.id).nullable()
+    // Not a reference, because a second one to recipes would make the join in batchRecords ambiguous.
+    val sourceRecipeId = long("source_recipe_id").nullable()
     val cookDate = date("cook_date")
     val fixedYield = integer("fixed_yield").nullable()
     val cookedYield = integer("cooked_yield").nullable()
@@ -31,6 +33,7 @@ internal data class BatchRecipeSnapshot(val name: String, val basePortions: Int,
 internal data class BatchRecord(
     val id: Long,
     val recipeId: Long?,
+    val sourceRecipeId: Long?,
     val name: String,
     val cookDate: LocalDate,
     val fixedYield: Int?,
@@ -46,9 +49,9 @@ internal fun batchRecords(household: Long, filter: Op<Boolean> = Op.TRUE): List<
         .orderBy(CookingBatches.cookDate to SortOrder.ASC, CookingBatches.id to SortOrder.ASC)
         .map {
             val snapshot = it[CookingBatches.recipeSnapshot]?.let { Json.decodeFromString<BatchRecipeSnapshot>(it) }
-            BatchRecord(it[CookingBatches.id], it[CookingBatches.recipeId], snapshot?.name ?: it[Recipes.name],
-                it[CookingBatches.cookDate], it[CookingBatches.fixedYield], it[CookingBatches.cookedYield],
-                it[CookingBatches.preparedPortions], snapshot, it[CookingBatches.version])
+            BatchRecord(it[CookingBatches.id], it[CookingBatches.recipeId], it[CookingBatches.sourceRecipeId],
+                snapshot?.name ?: it[Recipes.name], it[CookingBatches.cookDate], it[CookingBatches.fixedYield],
+                it[CookingBatches.cookedYield], it[CookingBatches.preparedPortions], snapshot, it[CookingBatches.version])
         }
 
 @Serializable
@@ -126,10 +129,11 @@ internal fun checkHouseholdRecipe(household: Long, recipe: Long) {
     if (!found) invalid("Choose a recipe from this household.")
 }
 
-internal fun createBatch(household: Long, recipe: Long, date: LocalDate): Long = CookingBatches.insert {
+internal fun createBatch(household: Long, recipe: Long, date: LocalDate, fixed: Int? = null): Long = CookingBatches.insert {
     it[householdId] = household
     it[recipeId] = recipe
     it[cookDate] = date
+    it[fixedYield] = fixed
 }[CookingBatches.id]
 
 @Serializable
@@ -240,11 +244,12 @@ internal fun Route.batchRoutes(database: Database, web: WebAccess, calendar: Pla
             val batch = editPlannedBatch(access.householdId, id, input.version)
             val planned = batchViews(access.householdId, CookingBatches.id eq id).single()
             if (planned.portions.yield <= 0) invalid("Assign meals or set a fixed yield before marking this batch cooked.")
-            val snapshot = snapshotBatchRecipe(access.householdId, checkNotNull(batch.recipeId))
+            val recipe = checkNotNull(batch.recipeId)
+            val snapshot = snapshotBatchRecipe(access.householdId, recipe)
             CookingBatches.update({ CookingBatches.id eq id }) {
                 it[recipeId] = null
+                it[sourceRecipeId] = recipe
                 it[cookDate] = date
-                it[fixedYield] = null
                 it[cookedYield] = input.cookedYield
                 it[preparedPortions] = planned.portions.yield
                 it[recipeSnapshot] = Json.encodeToString(snapshot)
