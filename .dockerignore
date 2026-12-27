@@ -5,7 +5,6 @@
 **/.kotlin
 **/build
 **/node_modules
-**/.astro
 **/dist
 **/test-results
 **/playwright-report

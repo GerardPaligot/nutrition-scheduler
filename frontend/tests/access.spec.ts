@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { household, managerPage, pairDevice, pairingKey, pairWith } from './fixtures';
+import { confirmRemoval, household, managerPage, pairDevice, pairingKey, pairWith } from './fixtures';
 
 test('a device needs a key that works once and writes need its origin and token', async ({ page, browser, request, baseURL }) => {
   const anonymous = await request.get('/api/session');
@@ -55,9 +55,8 @@ test('the managing device pairs and removes another device', async ({ browser, b
     await manager.setViewportSize({ width: 390, height: 844 });
     await manager.screenshot({ path: process.env.SMOKE_DEVICES_SCREENSHOT, fullPage: true });
   }
-  manager.on('dialog', (dialog) => dialog.accept());
   const remove = manager.getByRole('button', { name: /^Remove iPhone/ });
-  await remove.click();
+  await confirmRemoval(remove, /^Remove iPhone/, 'Remove device');
   await expect(remove).toHaveCount(0);
   await phone.reload();
   await expect(phone.getByRole('heading', { name: 'Pair this device' })).toBeVisible();

@@ -1,4 +1,4 @@
-import { expect, request, type Browser, type Page } from '@playwright/test';
+import { expect, request, type Browser, type Locator, type Page } from '@playwright/test';
 
 export const household = process.env.SMOKE_HOUSEHOLD ?? 'Smoke household';
 const origin = process.env.SMOKE_ORIGIN ?? 'http://localhost:8080';
@@ -33,4 +33,19 @@ export async function managerPage(browser: Browser) {
   const context = await browser.newContext({ baseURL: origin });
   await context.addCookies([{ name: 'nutrition_device', value: managerToken, domain: new URL(origin).hostname, path: '/api' }]);
   return context.newPage();
+}
+
+/** Chooses an option of a Base UI select by its visible text. The list opens outside the select and outside its dialog. */
+export async function chooseOption(select: Locator, option: string | RegExp) {
+  await select.click();
+  await select.page().getByRole('option', { name: option, exact: true }).click();
+  await expect(select).toHaveText(option);
+}
+
+/** Opens a removal question with its control, checks that it asks, and accepts it. */
+export async function confirmRemoval(control: Locator, question: string | RegExp, action: string) {
+  await control.click();
+  const confirmation = control.page().getByRole('alertdialog', { name: question });
+  await confirmation.getByRole('button', { name: action, exact: true }).click();
+  await expect(confirmation).toBeHidden();
 }

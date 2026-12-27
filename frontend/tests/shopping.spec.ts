@@ -135,8 +135,8 @@ test('refresh reflects portion and recipe edits and drops ingredients after cook
   await expect(pastaRow).toContainText('400 g');
 
   await serving('Tuesday, Oct 13').getByRole('button', { name: `Edit ${recipe.name}` }).click();
-  await expect(dialog.getByRole('spinbutton', { name: 'Portions' })).toHaveValue('2');
-  await dialog.getByRole('spinbutton', { name: 'Portions' }).fill('4');
+  await expect(dialog.getByRole('textbox', { name: 'Portions' })).toHaveValue('2');
+  await dialog.getByRole('textbox', { name: 'Portions' }).fill('4');
   await dialog.getByRole('button', { name: 'Save meal' }).click();
   await expect(serving('Tuesday, Oct 13')).toContainText('4 portions');
   await refresh();
@@ -152,7 +152,7 @@ test('refresh reflects portion and recipe edits and drops ingredients after cook
   await serving('Tuesday, Oct 13').getByRole('link').click();
   const batch = otherParent.locator('.batch-card').filter({ hasText: recipe.name });
   await batch.getByText('Mark cooked', { exact: true }).click();
-  await expect(batch.getByRole('spinbutton', { name: 'Cooked yield' })).toHaveValue('8');
+  await expect(batch.getByRole('textbox', { name: 'Cooked yield' })).toHaveValue('8');
   await batch.getByRole('button', { name: 'Save cooked batch' }).click();
   await expect(batch.getByText('Cooked yield: 8 portions · 8 allocated · 0 unassigned')).toBeVisible();
   await refresh();
