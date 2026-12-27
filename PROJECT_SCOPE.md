@@ -36,6 +36,15 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - Flag assignments that exceed the capacity of a fixed batch so the shortage is visible.
 - Store past batches independently of the saved recipe, with the recipe name and ingredient quantities used for the batch. Editing the saved recipe leaves the historical batch intact.
 
+### Cooking mode
+
+- **Start cooking** opens a planned batch with at least one portion on its own screen. A cooked batch, or a batch without portions, does not offer it.
+- Show the recipe name, the planned portions, the ingredients scaled to the batch, and the preparation steps. Amounts written inside the text of a step are not scaled, and the screen says so when the batch and the recipe have different portions.
+- Highlight the current step in large text. Large buttons move to the next or previous step.
+- Let the parent tick ingredients and steps. The ticks and the current step stay on that device and never change the household data. An edited recipe clears them. A change to the batch or its meals clears only the ingredient ticks, because the quantities can differ.
+- Keep the screen on while the cooking screen is visible. Say so when the browser cannot do this.
+- After the last step, lead to **Mark cooked**. The parent still confirms the date and the yield, so nothing is marked cooked automatically.
+
 ### Shopping list
 
 - Generate a list for a selected range of cook dates. Count each batch in that range once, including all portions being prepared in that batch.

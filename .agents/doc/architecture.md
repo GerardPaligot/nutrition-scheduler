@@ -47,14 +47,14 @@ The backend is one Kotlin package, with one file per feature. A feature file hol
 | [`Main.kt`](../../backend/src/main/kotlin/nutrition/Main.kt) | Startup, configuration, JSON and error handling, `/api/health`, and registration of the feature routes. |
 | [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt) | Households, paired devices, pairing keys, `provision`, and `manager-key`. It serves `/api/session`, `/api/pair`, and `/api/devices`, and defines helpers that the other files share: `requireHousehold`, `Database.query`, and `ApiError`. |
 | [`Members.kt`](../../backend/src/main/kotlin/nutrition/Members.kt) | Household members under `/api/members`. It also defines the shared helpers `requiredName`, `resourceId`, and `missing`. |
-| [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) | Recipes and the ingredient catalog under `/api/recipes` and `/api/ingredients`. It also builds the recipe snapshot of a cooked batch and loads recipes for the shopping list. |
+| [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) | Recipes and the ingredient catalog under `/api/recipes` and `/api/ingredients`. It also builds the recipe snapshot of a cooked batch and loads recipes for the shopping list and the cooking guide. |
 | [`RecipeImport.kt`](../../backend/src/main/kotlin/nutrition/RecipeImport.kt) | `/api/recipes/import`: finds the schema.org `Recipe` data in a page and returns a draft for the recipe editor. It saves nothing. |
 | [`IngredientLines.kt`](../../backend/src/main/kotlin/nutrition/IngredientLines.kt) | Splits a French or English ingredient line into a quantity, a unit, and a name. It has no database or HTTP code. |
 | [`PageFetcher.kt`](../../backend/src/main/kotlin/nutrition/PageFetcher.kt) | Fetches a public web page, with limits on addresses, time, size, and redirects. |
 | [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt) | Weekly meals, diners, and links from meals to batches under `/api/planner`. `PlannerCalendar` determines today's date and the start of a week. |
-| [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) | Cooking batches under `/api/batches`: portion totals, planned edits, row locks, and the change to cooked. |
+| [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) | Cooking batches under `/api/batches`: portion totals, the cooking guide, planned edits, row locks, and the change to cooked. |
 | [`Shopping.kt`](../../backend/src/main/kotlin/nutrition/Shopping.kt) | `/api/shopping`: the date range, and the batches and meals that the list uses. |
-| [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) | Scaling, unit conversion, and totals for ingredients. It has no database or HTTP code. |
+| [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) | Scaling, unit conversion, and totals for ingredients, for the shopping list and the cooking guide. It has no database or HTTP code. |
 
 `Database.query` runs each JDBC transaction on `Dispatchers.IO`. Reads that combine several queries set the `REPEATABLE READ` isolation level, so that a concurrent edit cannot mix old and new rows.
 
@@ -69,6 +69,7 @@ The interface is a single page built with React, Base UI, Tailwind CSS, and TanS
 | [`route.ts`](../../frontend/src/route.ts) | Reads the URL fragment into a typed route. |
 | [`data.ts`](../../frontend/src/data.ts) | The TanStack Query client, the queries, and `useSave` for writes. |
 | [`useDraft.ts`](../../frontend/src/useDraft.ts) | Form input on top of server data. |
+| [`useWakeLock.ts`](../../frontend/src/useWakeLock.ts) | Keeps the screen on while a batch is cooked, and reports when the browser cannot. |
 | [`theme.ts`](../../frontend/src/theme.ts), [`storage.ts`](../../frontend/src/storage.ts) | Theme choice, and the preferences that the browser keeps on the device. |
 | [`styles.css`](../../frontend/src/styles.css) | Colors of both themes as CSS variables, and the names that Tailwind uses for them. |
 | [`components/`](../../frontend/src/components/) | Shared building blocks: actions, panels, status labels, messages, fields, and removal questions. |
@@ -85,6 +86,7 @@ Each kind of state has one owner:
 - **Current screen.** The URL fragment, such as `#planner/2026-01-05`. nginx returns a 404 for unknown paths, so do not add routes that use the path.
 - **Household data.** The TanStack Query client. `App` creates one client for each paired session and clears it with the session. A 401 response to any request ends the session, so no household data remains in the browser.
 - **Form input.** A draft in the component that shows the form.
+- **Cooking progress.** `CookBatch` holds it and stores it on the device with `storage.ts`, one entry for each batch. [`cooking-model.ts`](../../frontend/src/scripts/cooking-model.ts) reads and writes the entry. It holds positions and the versions of the batch and the recipe, but no names, text, or portions, because the entry remains after the device is unpaired.
 
 ### Rules for a screen
 
@@ -114,6 +116,7 @@ A batch is either planned or cooked. No status column exists. A planned batch ha
 
 1. **Creation.** Saving a meal with a recipe and a `newCookDate` creates a planned batch in [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt). There is no endpoint that creates a batch alone.
 2. **Planned.** The batch uses the current recipe, so recipe edits affect it. Its yield is `fixed_yield`, or the total portions of its meals when `fixed_yield` is null. The cook date and the fixed yield can change. The batch can be deleted when no meal refers to it.
+   `GET /api/batches/{id}/cooking` returns the guide for the cooking screen: the current recipe with its steps, and the ingredients scaled to the planned yield. It returns 409 for a cooked batch and for a yield of zero. It changes nothing.
 3. **Marked cooked.** `POST /api/batches/{id}/cook` in [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) requires a planned yield above zero, a cook date that is not in the future, and a positive cooked yield. One transaction makes these changes:
    - It saves the recipe name, base portions, and ingredient lines as JSON in `recipe_snapshot`. The snapshot does not include the preparation steps.
    - It saves the planned yield in `prepared_portions` and the actual yield in `cooked_yield`.
@@ -179,5 +182,5 @@ Never convert an ingredient quantity to a floating-point number.
 - The API sends and receives quantities as decimal strings. [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) parses them to `BigDecimal`, and [`V4__recipes.sql`](../../backend/src/main/resources/db/migration/V4__recipes.sql) stores them as `DECIMAL(15,6)`.
 - The recipe import cuts a fraction without an exact decimal value to six decimal places, so 1/3 becomes `0.333333`. It never rounds up. Three thirds would then exceed 1, and the shopping list would round that total up to 1.001.
 - `ExactQuantity` in [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) scales and adds quantities as fractions of integers.
-- Only `ExactQuantity.display` rounds. It rounds up to three decimal places, after all batches are added.
+- Only `ExactQuantity.display` rounds. It rounds up to three decimal places. The shopping list first adds all batches.
 - [`recipe-model.ts`](../../frontend/src/scripts/recipe-model.ts) keeps quantities as strings and adds the unit label.

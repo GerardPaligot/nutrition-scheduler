@@ -54,33 +54,45 @@ private class ExactQuantity private constructor(val numerator: BigInteger, val d
     }
 }
 
+private fun familyOf(unit: IngredientUnit) = when (unit) {
+    IngredientUnit.COUNT -> MeasurementFamily.COUNT
+    IngredientUnit.G, IngredientUnit.KG -> MeasurementFamily.MASS
+    IngredientUnit.ML, IngredientUnit.L -> MeasurementFamily.VOLUME
+}
+
+/** The quantity in the base unit of its family: a count, grams, or milliliters. */
+private fun scaledQuantity(quantity: BigDecimal, unit: IngredientUnit, portions: Long, basePortions: Int): ExactQuantity {
+    val large = unit == IngredientUnit.KG || unit == IngredientUnit.L
+    return ExactQuantity.scaled(if (large) quantity.movePointRight(3) else quantity, portions, basePortions)
+}
+
+private fun displayUnit(family: MeasurementFamily, quantity: ExactQuantity) = when (family) {
+    MeasurementFamily.COUNT -> IngredientUnit.COUNT
+    MeasurementFamily.MASS -> if (quantity.usesLargeUnit()) IngredientUnit.KG else IngredientUnit.G
+    MeasurementFamily.VOLUME -> if (quantity.usesLargeUnit()) IngredientUnit.L else IngredientUnit.ML
+}
+
+/** The lines of a recipe for a batch, in the order of the recipe. Repeated ingredients stay on their own lines. */
+internal fun scaledIngredients(ingredients: List<IngredientDraft>, portions: Long, basePortions: Int): List<IngredientDraft> =
+    ingredients.map {
+        val quantity = scaledQuantity(it.quantity.toBigDecimal(), it.unit, portions, basePortions)
+        val unit = displayUnit(familyOf(it.unit), quantity)
+        IngredientDraft(it.name, quantity.display(unit), unit)
+    }
+
 internal fun shoppingLines(batches: List<ShoppingBatch>, recipes: Map<Long, ShoppingRecipe>): List<ShoppingLine> {
     val totals = mutableMapOf<IngredientKey, IngredientTotal>()
     for (batch in batches) {
         val recipe = recipes.getValue(batch.recipeId)
         for (ingredient in recipe.ingredients) {
-            val family = when (ingredient.unit) {
-                IngredientUnit.COUNT -> MeasurementFamily.COUNT
-                IngredientUnit.G, IngredientUnit.KG -> MeasurementFamily.MASS
-                IngredientUnit.ML, IngredientUnit.L -> MeasurementFamily.VOLUME
-            }
-            val baseQuantity = when (ingredient.unit) {
-                IngredientUnit.KG, IngredientUnit.L -> ingredient.quantity.movePointRight(3)
-                else -> ingredient.quantity
-            }
-            val quantity = ExactQuantity.scaled(baseQuantity, batch.plannedPortions, recipe.basePortions)
-            val key = IngredientKey(ingredient.id, family)
+            val quantity = scaledQuantity(ingredient.quantity, ingredient.unit, batch.plannedPortions, recipe.basePortions)
+            val key = IngredientKey(ingredient.id, familyOf(ingredient.unit))
             val prior = totals[key]
             totals[key] = IngredientTotal(ingredient.name, if (prior == null) quantity else prior.quantity + quantity)
         }
     }
     return totals.map { (key, total) ->
-        val large = total.quantity.usesLargeUnit()
-        val unit = when (key.family) {
-            MeasurementFamily.COUNT -> IngredientUnit.COUNT
-            MeasurementFamily.MASS -> if (large) IngredientUnit.KG else IngredientUnit.G
-            MeasurementFamily.VOLUME -> if (large) IngredientUnit.L else IngredientUnit.ML
-        }
+        val unit = displayUnit(key.family, total.quantity)
         ShoppingLine(key.ingredientId, total.name, key.family, total.quantity.display(unit), unit)
     }.sortedWith(compareBy({ it.name.lowercase() }, { it.family }, { it.ingredientId }))
 }
