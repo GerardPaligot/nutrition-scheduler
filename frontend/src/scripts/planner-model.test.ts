@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { addDays, dayLabel, groupDinerIds, plannedPortions, weekDates } from './planner-model';
+import { addDays, dayLabel, groupDinerIds, mealProblem, mondayOf, plannedPortions, toMealRequest, weekDates, type MealForm } from './planner-model';
 
 test('the seven calendar dates cross a year boundary without skipping Sunday', () => {
   expect(weekDates('2026-12-28')).toEqual([
@@ -22,4 +22,36 @@ test('group shortcuts select individual diners and the default uses one portion 
   expect(plannedPortions(groupDinerIds('everyone', [...members]), null)).toBe(4);
   expect(plannedPortions([3], null)).toBe(1);
   expect(plannedPortions([1, 3], 6)).toBe(6);
+});
+
+test('any day finds the Monday of its week, and text that is not a date finds none', () => {
+  expect(mondayOf('2027-01-03')).toBe('2026-12-28');
+  expect(mondayOf('2026-12-28')).toBe('2026-12-28');
+  expect(mondayOf('2026-02-30')).toBeUndefined();
+  expect(mondayOf('soon')).toBeUndefined();
+});
+
+const form: MealForm = {
+  date: '2030-01-07', slot: 'DINNER', recipe: '4', batch: 'none', cookDate: '2030-01-06',
+  dinerIds: [1, 3], customPortions: false, portions: 9, version: 2,
+};
+
+test('a meal needs a recipe, a diner, and whole portions', () => {
+  expect(mealProblem(form, false)).toBe('');
+  expect(mealProblem({ ...form, recipe: null }, false)).toBe('Choose a recipe.');
+  expect(mealProblem({ ...form, recipe: null }, true)).toBe('');
+  expect(mealProblem({ ...form, dinerIds: [] }, false)).toBe('Select at least one diner.');
+  for (const portions of [null, 0, 2.5]) {
+    expect(mealProblem({ ...form, customPortions: true, portions }, false)).toBe('Enter a positive whole number of portions.');
+  }
+});
+
+test('a saved meal refers to either a recipe or a batch', () => {
+  expect(toMealRequest(form)).toEqual({
+    date: '2030-01-07', slot: 'DINNER', recipeId: 4, batchId: null, newCookDate: null, dinerIds: [1, 3], portionOverride: null, version: 2,
+  });
+  expect(toMealRequest({ ...form, batch: 'new' })).toMatchObject({ recipeId: 4, batchId: null, newCookDate: '2030-01-06' });
+  expect(toMealRequest({ ...form, batch: '12', customPortions: true })).toMatchObject({
+    recipeId: null, batchId: 12, newCookDate: null, portionOverride: 9,
+  });
 });

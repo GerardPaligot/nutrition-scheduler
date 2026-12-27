@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { batchChoices, batchWarning, cookingRoute, type Batch } from './batch-model';
+import { batchChoices, batchWarning, cookingRoute, mealWarnings, type Batch } from './batch-model';
+import type { MealAssignment } from './planner-model';
 
 const planned = (id: number, recipeId: number): Batch => ({
   id, recipeId, name: 'Bolognese', cookDate: '2030-01-07', fixedYield: null, cookedYield: null, version: 1, meals: [],
@@ -24,4 +25,15 @@ test('cooked batches with spare portions can be selected independently of the li
   const full = { ...cooked, id: 6, portions: { yield: 6, allocated: 6, unassigned: 0, shortage: 0 } };
   expect(batchChoices([cooked, full], 0).map(b => b.id)).toEqual([5]);
   expect(batchChoices([cooked, full], 0, 6).map(b => b.id)).toEqual([5, 6]);
+});
+
+test('a planned meal shows the shortage of its own batch and an early date', () => {
+  const short = { ...planned(3, 1), portions: { yield: 5, allocated: 7, unassigned: 0, shortage: 2 } };
+  const meal: MealAssignment = {
+    id: 1, date: '2030-01-06', slot: 'LUNCH', recipeId: null, batchId: 3, cookDate: '2030-01-07', beforeCookDate: true,
+    recipeName: 'Bolognese', diners: [], portionOverride: 7, portions: 7, version: 1,
+  };
+  expect(mealWarnings(meal, [planned(4, 1), short])).toEqual(['Meal is before the cook date', 'Short by 2 portions']);
+  expect(mealWarnings({ ...meal, batchId: 4, beforeCookDate: false }, [planned(4, 1), short])).toEqual([]);
+  expect(mealWarnings({ ...meal, batchId: null, cookDate: null, beforeCookDate: false }, [short])).toEqual([]);
 });
