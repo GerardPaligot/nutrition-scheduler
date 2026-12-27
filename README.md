@@ -1,6 +1,6 @@
 # Family meal planner
 
-A private meal planner for one household. The app covers device pairing, household members, a shared recipe library, weekly meal planning, cooking batches, and shopping lists. See the [project scope](PROJECT_SCOPE.md) and the [shopping list milestone](MILESTONE_04.md).
+A private meal planner for one household. The app covers device pairing, household members, a shared recipe library, weekly meal planning, cooking batches, and shopping lists. See the [project scope](PROJECT_SCOPE.md) and the shopping list milestones for [generation](MILESTONE_04.md) and [edits](MILESTONE_05.md).
 
 To change the code, start with the [agent and contributor guide](AGENTS.md). The [roadmap](.agents/doc/roadmap.md) shows what is delivered and what comes next.
 
@@ -75,7 +75,7 @@ npm --prefix frontend exec -- playwright install chromium
 ./ops/smoke.sh
 ```
 
-The smoke script starts an isolated Compose project on port 18080, pairs disposable devices, and tests in Chromium. It restarts Ktor and PostgreSQL and checks the saved recipe, meal, cooked batch, and regenerated shopping list. It removes the test containers and their database volume at the end. Set `SMOKE_PORT` to use another port or `SMOKE_BROWSER=chrome` to use installed Chrome.
+The smoke script starts an isolated Compose project on port 18080, pairs disposable devices, and tests in Chromium. It restarts Ktor and PostgreSQL and checks the saved recipe, meal, cooked batch, regenerated shopping list, and quantity at home. It removes the test containers and their database volume at the end. Set `SMOKE_PORT` to use another port or `SMOKE_BROWSER=chrome` to use installed Chrome.
 
 For the Ktor integration test, point `TEST_DATABASE_URL` to a PostgreSQL JDBC URL. Set `TEST_DATABASE_USER` and `TEST_DATABASE_PASSWORD` to an account with permission to create a schema in that database. Run `./gradlew integrationTest` from `backend/`. The test creates its own temporary schema.
 
