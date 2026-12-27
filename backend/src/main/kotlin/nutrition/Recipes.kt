@@ -101,7 +101,7 @@ internal data class RecipeInput(
 private data class RecipeSummary(val id: Long, val name: String, val basePortions: Int)
 
 @Serializable
-private data class RecipeDetail(
+internal data class RecipeDetail(
     val id: Long,
     val name: String,
     val basePortions: Int,
@@ -126,7 +126,7 @@ private fun ingredientKey(name: String) = Normalizer.normalize(name, Normalizer.
 private fun recipeScope(household: Long, id: Long) =
     (Recipes.householdId eq household) and (Recipes.id eq id)
 
-private fun recipeDetail(household: Long, id: Long): RecipeDetail {
+internal fun recipeDetail(household: Long, id: Long): RecipeDetail {
     val recipe = Recipes.selectAll().where { recipeScope(household, id) }.singleOrNull() ?: missing("Recipe")
     val ingredients = (RecipeIngredients innerJoin Ingredients).selectAll()
         .where { (RecipeIngredients.householdId eq household) and (RecipeIngredients.recipeId eq id) }

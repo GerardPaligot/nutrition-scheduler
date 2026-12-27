@@ -69,6 +69,20 @@ internal data class BatchView(
     val snapshot: BatchRecipeSnapshot?,
 )
 
+/** What a parent needs while cooking a planned batch. The ingredients are scaled to `portions`, and the steps are as written. */
+@Serializable
+private data class CookingGuide(
+    val batchId: Long,
+    val name: String,
+    val cookDate: String,
+    val portions: Long,
+    val basePortions: Int,
+    val batchVersion: Long,
+    val recipeVersion: Long,
+    val ingredients: List<IngredientDraft>,
+    val steps: List<String>,
+)
+
 @Serializable
 internal data class BatchPortions(val yield: Long, val allocated: Long, val unassigned: Long, val shortage: Long)
 
@@ -166,6 +180,22 @@ internal fun Route.batchRoutes(database: Database, web: WebAccess, calendar: Pla
             batchViews(access.householdId, CookingBatches.id eq id).singleOrNull() ?: missing("Batch")
         }
         call.respond(batch)
+    }
+
+    get("/batches/{id}/cooking") {
+        val access = call.requireHousehold(database, web)
+        val id = call.resourceId()
+        val guide = database.query {
+            exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            val batch = batchViews(access.householdId, CookingBatches.id eq id).singleOrNull() ?: missing("Batch")
+            if (batch.recipeId == null) throw ApiError(HttpStatusCode.Conflict, "This batch has already been cooked.")
+            val portions = batch.portions.yield
+            if (portions <= 0) throw ApiError(HttpStatusCode.Conflict, "Assign meals or set a fixed yield before cooking this batch.")
+            val recipe = recipeDetail(access.householdId, batch.recipeId)
+            CookingGuide(batch.id, recipe.name, batch.cookDate, portions, recipe.basePortions, batch.version, recipe.version,
+                scaledIngredients(recipe.ingredients, portions, recipe.basePortions), recipe.steps)
+        }
+        call.respond(guide)
     }
 
     put("/batches/{id}") {

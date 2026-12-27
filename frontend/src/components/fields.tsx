@@ -113,15 +113,17 @@ export function Choice({ label, options, value, onChange, placeholder, triggerRe
   );
 }
 
-export function CheckInput({ label, checked, onChange }: { label: string; checked: boolean; onChange(checked: boolean): void }) {
+/** `large` suits a screen that is used while cooking. Its margin keeps a focused box above the controls at the bottom. */
+export function CheckInput({ label, checked, onChange, large = false }:
+  { label: string; checked: boolean; onChange(checked: boolean): void; large?: boolean }) {
   const pending = useContext(Pending);
   return (
-    <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 text-sm fine:min-h-8">
+    <label className={`flex min-w-0 cursor-pointer items-center ${large ? 'min-h-14 gap-4 text-xl' : 'min-h-11 gap-2.5 text-sm fine:min-h-8'}`}>
       <Checkbox.Root
         checked={checked} readOnly={pending} onCheckedChange={(next) => onChange(next)}
-        className="flex size-5 shrink-0 items-center justify-center rounded border border-control bg-panel data-checked:border-accent data-checked:bg-accent fine:size-4.5"
+        className={`flex shrink-0 items-center justify-center rounded border border-control bg-panel data-checked:border-accent data-checked:bg-accent ${large ? 'size-8 scroll-mb-28 md:scroll-mb-6' : 'size-5 fine:size-4.5'}`}
       >
-        <Checkbox.Indicator className="text-on-accent"><Check aria-hidden="true" className="size-3.5" strokeWidth={3} /></Checkbox.Indicator>
+        <Checkbox.Indicator className="text-on-accent"><Check aria-hidden="true" className={large ? 'size-6' : 'size-3.5'} strokeWidth={3} /></Checkbox.Indicator>
       </Checkbox.Root>
       <span className="min-w-0 wrap-anywhere">{label}</span>
     </label>

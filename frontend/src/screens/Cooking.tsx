@@ -1,15 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Trash2 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ChefHat, ChevronRight, Trash2 } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { ConfirmButton } from '../components/ConfirmButton';
 import { CheckInput, DateInput, Form, PortionsInput } from '../components/fields';
 import { Loaded } from '../components/Loaded';
-import { Button, Empty, Message, Status } from '../components/ui';
+import { Button, Empty, LinkButton, Message, Status } from '../components/ui';
 import { WeekHeading } from '../components/WeekHeading';
 import { queries, useSave } from '../data';
 import { navigate, redirect } from '../route';
 import { errorMessage, isOutdated } from '../scripts/api';
-import { batchWarning, cookingRoute, portionLabel, type Batch, type CookingWeek } from '../scripts/batch-model';
+import { batchWarning, cookingRoute, markCookedRoute, portionLabel, type Batch, type CookingWeek } from '../scripts/batch-model';
 import { dayLabel, mondayOf, portionsProblem, validPortions, weekRoute } from '../scripts/planner-model';
 import { formatQuantity } from '../scripts/recipe-model';
 
@@ -25,7 +25,7 @@ interface CookedForm { cookDate: string; cookedYield: number | null }
 interface BatchEdit { week: string; batch: Batch; plan?: PlanForm; cooked?: CookedForm }
 type ChangeEdit = (batch: Batch, update: (edit: BatchEdit) => BatchEdit | undefined) => void;
 
-export function Cooking({ week: date, batch: selected }: { week?: string; batch?: string }) {
+export function Cooking({ week: date, batch: selected, markCooked = false }: { week?: string; batch?: string; markCooked?: boolean }) {
   const week = useQuery(queries.cooking(date));
   // Kept above the week, because saving one form of a batch can move the batch, and the input of its other form, to another week.
   const [edits, setEdits] = useState<Record<number, BatchEdit>>({});
@@ -40,14 +40,14 @@ export function Cooking({ week: date, batch: selected }: { week?: string; batch?
     <section aria-labelledby={headingId} className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <WeekHeading id={headingId} title="Cooking schedule" navigation="Cooking week navigation" start={start} route={cookingRoute} home="cooking" />
       <Loaded query={week}>{(data) => (
-        <BatchList week={data} edits={edits} changeEdit={changeEdit(data.weekStart)} selected={selected} settled={!week.isFetching && !week.isError} />
+        <BatchList week={data} edits={edits} changeEdit={changeEdit(data.weekStart)} selected={selected} markCooked={markCooked} settled={!week.isFetching && !week.isError} />
       )}</Loaded>
     </section>
   );
 }
 
-function BatchList({ week, edits, changeEdit, selected, settled }:
-  { week: CookingWeek; edits: Record<number, BatchEdit>; changeEdit: ChangeEdit; selected?: string; settled: boolean }) {
+function BatchList({ week, edits, changeEdit, selected, markCooked, settled }:
+  { week: CookingWeek; edits: Record<number, BatchEdit>; changeEdit: ChangeEdit; selected?: string; markCooked: boolean; settled: boolean }) {
   const present = new Set(week.batches.map((batch) => batch.id));
   const batches = [
     ...week.batches.map((batch) => edits[batch.id]?.batch ?? batch),
@@ -56,7 +56,7 @@ function BatchList({ week, edits, changeEdit, selected, settled }:
   const elsewhere = selected !== undefined && settled && !batches.some((batch) => String(batch.id) === selected);
   return (
     <>
-      {elsewhere && <MovedBatch key={selected} id={selected} />}
+      {elsewhere && <MovedBatch key={selected} id={selected} markCooked={markCooked} />}
       {batches.length === 0 && (
         <div className="rounded-lg border border-line bg-panel">
           <Empty>No batches scheduled for this week. <a className="text-link" href="#planner">Plan a batch from a meal</a>.</Empty>
@@ -66,7 +66,7 @@ function BatchList({ week, edits, changeEdit, selected, settled }:
         {batches.map((batch) => (
           <BatchCard
             key={batch.id} batch={batch} edit={edits[batch.id]} changeEdit={(update) => changeEdit(batch, update)}
-            selected={String(batch.id) === selected} week={week.weekStart} today={week.today}
+            selected={String(batch.id) === selected} markCooked={markCooked} week={week.weekStart} today={week.today}
           />
         ))}
       </div>
@@ -75,21 +75,22 @@ function BatchList({ week, edits, changeEdit, selected, settled }:
 }
 
 /** A link keeps the cook date it was made with. Find the week that the batch is in now. */
-function MovedBatch({ id }: { id: string }) {
+function MovedBatch({ id, markCooked }: { id: string; markCooked: boolean }) {
   const batch = useQuery(queries.batch(id));
-  const route = batch.data && cookingRoute(batch.data.cookDate, batch.data.id);
+  const route = batch.data && (markCooked ? markCookedRoute : cookingRoute)(batch.data.cookDate, batch.data.id);
   useEffect(() => {
     if (route) redirect(route);
   }, [route]);
   return <Loaded query={batch}>{() => null}</Loaded>;
 }
 
-function BatchCard({ batch, edit, changeEdit, selected, week, today }: {
+function BatchCard({ batch, edit, changeEdit, selected, markCooked, week, today }: {
   batch: Batch; edit?: BatchEdit; changeEdit(update: (edit: BatchEdit) => BatchEdit | undefined): void;
-  selected: boolean; week: string; today: string;
+  selected: boolean; markCooked: boolean; week: string; today: string;
 }) {
   const client = useQueryClient();
   const card = useRef<HTMLDetailsElement>(null);
+  const cookedForm = useRef<HTMLDetailsElement>(null);
   const savedPlan: PlanForm = {
     cookDate: batch.cookDate, fixed: batch.fixedYield !== null, portions: batch.fixedYield ?? Math.max(1, batch.portions.yield),
   };
@@ -104,8 +105,12 @@ function BatchCard({ batch, edit, changeEdit, selected, week, today }: {
   useLayoutEffect(() => {
     if (!selected || !card.current) return;
     card.current.open = true;
-    card.current.scrollIntoView({ block: 'nearest' });
-  }, [selected]);
+    if (markCooked && cookedForm.current) {
+      cookedForm.current.open = true;
+      cookedForm.current.querySelector('summary')!.focus({ preventScroll: true });
+    }
+    (markCooked && cookedForm.current || card.current).scrollIntoView({ block: 'nearest' });
+  }, [selected, markCooked]);
 
   /** Shows the saved batch. The other form of the card keeps its input, on top of the version that was just saved. */
   function finish(saved: Batch, form: 'plan' | 'cooked') {
@@ -167,6 +172,9 @@ function BatchCard({ batch, edit, changeEdit, selected, week, today }: {
         <p className="text-muted">
           {batch.cookedYield === null ? 'Planned' : 'Cooked'} yield: {portionLabel(batch.portions.yield)} · {batch.portions.allocated} allocated · {batch.portions.unassigned} unassigned
         </p>
+        {batch.snapshot === null && batch.portions.yield > 0 && (
+          <LinkButton look="primary" href={`#cook/${batch.id}`} className="justify-self-start"><ChefHat aria-hidden="true" />Start cooking</LinkButton>
+        )}
         <LinkedMeals batch={batch} />
         {batch.snapshot ? <RecipeAtCooking batch={batch} snapshot={batch.snapshot} /> : (
           <>
@@ -177,7 +185,7 @@ function BatchCard({ batch, edit, changeEdit, selected, week, today }: {
             />
             {batch.portions.yield > 0 && (
               <CookedFields
-                value={cooked} startsOpen={edit?.cooked !== undefined} save={cookedSave} pending={pending} today={today} onSave={saveCooked} onReload={() => void reload()}
+                ref={cookedForm} value={cooked} startsOpen={edit?.cooked !== undefined} save={cookedSave} pending={pending} today={today} onSave={saveCooked} onReload={() => void reload()}
                 onChange={(patch) => changeEdit((current) => ({ ...current, cooked: { ...(current.cooked ?? savedCooked), ...patch } }))}
               />
             )}
@@ -262,12 +270,13 @@ function PlanFields({ onRemove, ...props }: BatchFormProps<PlanForm> & { onRemov
   );
 }
 
-function CookedFields({ today, startsOpen, ...props }: BatchFormProps<CookedForm> & { today: string; startsOpen: boolean }) {
+function CookedFields({ ref, today, startsOpen, ...props }:
+  BatchFormProps<CookedForm> & { ref: Ref<HTMLDetailsElement>; today: string; startsOpen: boolean }) {
   const [open] = useState(startsOpen);
   const { value, onChange: change, pending, onSave, onReload } = props;
   const { onProblem, message, outdated } = useBatchForm(props);
   return (
-    <details open={open} className="group/cooked border-t border-line pt-2">
+    <details ref={ref} open={open} className="group/cooked border-t border-line pt-2">
       <summary className="-mx-2 flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 font-medium text-accent hover:bg-raised fine:min-h-9 [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden="true" className="size-4 transition-transform group-open/cooked:rotate-90" />Mark cooked
       </summary>
