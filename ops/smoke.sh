@@ -15,14 +15,17 @@ export SMOKE_PLANNER_RUN="$project"
 export SMOKE_BATCH_RUN="$project"
 export SMOKE_SHOPPING_RUN="$project"
 export SMOKE_RECIPE_NAME="Spaghetti bolognese ($project)"
-compose=(docker compose -p "$project")
+# Runs on other ports can work at the same time, so each one takes its own part of the network of the test website.
+export SMOKE_PAGES_SUBNET="192.52.193.$((APP_PORT % 16 * 16))/28"
+compose=(docker compose -p "$project" -f compose.yaml -f ops/smoke.compose.yaml)
 
 cleanup() {
     "${compose[@]}" down --volumes --remove-orphans
 }
 
+# Only the network that nginx uses. The backend is also on the network of the test website.
 backend_address() {
-    docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$("${compose[@]}" ps --all --quiet backend)"
+    docker inspect --format "{{with index .NetworkSettings.Networks \"${project}_default\"}}{{.IPAddress}}{{end}}" "$("${compose[@]}" ps --all --quiet backend)"
 }
 
 wait_for_app() {

@@ -4,33 +4,41 @@ import { useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Choice, Form, PortionsInput, TextArea, TextInput } from '../components/fields';
 import { Loaded } from '../components/Loaded';
-import { Button, LinkButton, Message, Panel } from '../components/ui';
+import { Button, LinkButton, Message, Panel, Status } from '../components/ui';
 import { queries, useSave } from '../data';
 import { navigate } from '../route';
 import { errorMessage, isOutdated } from '../scripts/api';
 import { portionsProblem, validPortions } from '../scripts/planner-model';
-import { ingredientUnits, toRecipeDraft, type IngredientLine, type IngredientUnit, type Recipe } from '../scripts/recipe-model';
+import {
+  importedLines, ingredientUnits, needsCorrection, toRecipeDraft, type EditableLine, type ImportedRecipe, type IngredientLine, type IngredientUnit, type Recipe,
+} from '../scripts/recipe-model';
 import { useDraft } from '../useDraft';
 
 const units = ingredientUnits.map(([value, label]) => ({ value, label }));
 
-type IngredientRow = IngredientLine & { key: number };
+type IngredientRow = EditableLine & { key: number };
 interface StepRow { key: number; text: string }
 interface RecipeForm { name: string; basePortions: number | null; ingredients: IngredientRow[]; steps: StepRow[]; version?: number }
 
 // Rows need an identity of their own, because two lines can hold the same text.
 let lastKey = 0;
-const ingredientRow = (line?: IngredientLine): IngredientRow => ({ name: '', quantity: '', unit: 'COUNT', ...line, key: ++lastKey });
+const ingredientRow = (line?: EditableLine): IngredientRow => ({ name: '', quantity: '', unit: 'COUNT', ...line, key: ++lastKey });
 const stepRow = (text = ''): StepRow => ({ key: ++lastKey, text });
 
-function recipeForm(recipe?: Recipe): RecipeForm {
-  return recipe
-    ? { ...recipe, ingredients: recipe.ingredients.map(ingredientRow), steps: recipe.steps.map(stepRow) }
-    : { name: '', basePortions: null, ingredients: [ingredientRow()], steps: [] };
+function recipeForm(recipe?: Recipe, imported?: ImportedRecipe): RecipeForm {
+  if (recipe) return { ...recipe, ingredients: recipe.ingredients.map(ingredientRow), steps: recipe.steps.map(stepRow) };
+  const lines = imported ? importedLines(imported) : [];
+  return {
+    name: imported?.name ?? '',
+    basePortions: imported?.basePortions ?? null,
+    ingredients: lines.length > 0 ? lines.map(ingredientRow) : [ingredientRow()],
+    steps: imported?.steps.map(stepRow) ?? [],
+  };
 }
 
-export function RecipeEditor({ id }: { id?: string }) {
-  return id === undefined ? <Editor /> : <SavedRecipeEditor id={id} />;
+/** Edits the saved recipe `id`, or adds a recipe that starts empty or from `imported`. */
+export function RecipeEditor({ id, imported }: { id?: string; imported?: ImportedRecipe }) {
+  return id === undefined ? <Editor imported={imported} /> : <SavedRecipeEditor id={id} />;
 }
 
 function SavedRecipeEditor({ id }: { id: string }) {
@@ -38,13 +46,14 @@ function SavedRecipeEditor({ id }: { id: string }) {
   return <Loaded query={recipe}>{(data) => <Editor recipe={data} onReload={async () => (await recipe.refetch()).isSuccess} />}</Loaded>;
 }
 
-function Editor({ recipe, onReload }: { recipe?: Recipe; onReload?(): Promise<boolean> }) {
-  const draft = useDraft(useMemo(() => recipeForm(recipe), [recipe]));
+function Editor({ recipe, imported, onReload }: { recipe?: Recipe; imported?: ImportedRecipe; onReload?(): Promise<boolean> }) {
+  const draft = useDraft(useMemo(() => recipeForm(recipe, imported), [recipe, imported]));
   const { name, basePortions, ingredients, steps, version } = draft.value;
   const suggestions = useQuery(queries.ingredients);
   const save = useSave<Recipe>('recipe');
   const [problem, setProblem] = useState('');
   const pending = save.isPending;
+  const unclear = ingredients.filter(needsCorrection).length;
   const message = problem || (save.isError ? errorMessage(save.error) : '');
 
   function saveRecipe() {
@@ -77,6 +86,12 @@ function Editor({ recipe, onReload }: { recipe?: Recipe; onReload?(): Promise<bo
 
   return (
     <Panel title={recipe ? 'Edit recipe' : 'Add recipe'}>
+      {imported && (
+        <div className="grid gap-1 border-b border-line p-4">
+          <p>Nothing is saved yet. Check the recipe, then save it.</p>
+          {unclear > 0 && <p className="text-warn">{unclear === 1 ? '1 ingredient needs' : `${unclear} ingredients need`} correction.</p>}
+        </div>
+      )}
       <Form
         pending={pending} onSave={saveRecipe} className="grid gap-6 p-4"
         check={() => validPortions(basePortions) ? '' : portionsProblem} onProblem={(found) => { setProblem(found); save.reset(); }}
@@ -93,12 +108,20 @@ function Editor({ recipe, onReload }: { recipe?: Recipe; onReload?(): Promise<bo
           <legend className="mb-3 font-semibold">Ingredients</legend>
           {ingredients.map((row, index) => (
             <div key={row.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2 border-b border-line pb-3 sm:grid-cols-[minmax(0,2.2fr)_minmax(5rem,0.8fr)_minmax(6rem,0.8fr)_auto] sm:border-0 sm:pb-0">
+              {row.source !== undefined && (
+                <p id={`source-${row.key}`} className="col-span-full flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+                  <span className="min-w-0 wrap-anywhere">Original text: {row.source}</span>
+                  {needsCorrection(row) && <Status tone="warn">Needs correction</Status>}
+                </p>
+              )}
               <TextInput
                 id={`ingredient-${row.key}`} label="Ingredient" className="col-span-3 sm:col-span-1" list="ingredient-options" maxLength={120} required
+                aria-describedby={row.source === undefined ? undefined : `source-${row.key}`}
                 value={row.name} onChange={(event) => editIngredient(row.key, { name: event.target.value })}
               />
               <TextInput
                 label="Quantity" inputMode="decimal" maxLength={16} required value={row.quantity}
+                aria-describedby={row.source === undefined ? undefined : `source-${row.key}`}
                 onChange={(event) => editIngredient(row.key, { quantity: event.target.value })}
               />
               <Choice label="Unit" options={units} value={row.unit} onChange={(unit) => editIngredient(row.key, { unit: unit as IngredientUnit })} />

@@ -8,6 +8,7 @@ import { Cooking } from './screens/Cooking';
 import { Household } from './screens/Household';
 import { Planner } from './screens/Planner';
 import { RecipeEditor } from './screens/RecipeEditor';
+import { RecipeImport } from './screens/RecipeImport';
 import { RecipeDetail, RecipeLibrary } from './screens/Recipes';
 import { Shopping } from './screens/Shopping';
 import { readPreference, savePreference } from './storage';
@@ -27,7 +28,7 @@ const groups: { label: string; destinations: Destination[] }[] = [
   {
     label: 'Library',
     destinations: [
-      { path: 'recipes', label: 'Recipes', icon: BookOpen, screens: ['recipes', 'recipe', 'recipe-editor'] },
+      { path: 'recipes', label: 'Recipes', icon: BookOpen, screens: ['recipes', 'recipe', 'recipe-editor', 'recipe-import'] },
       { path: 'household', label: 'Household', icon: House, screens: ['household'] },
     ],
   },
@@ -87,6 +88,7 @@ function Screen({ route }: { route: Route }) {
     case 'recipes': return <RecipeLibrary />;
     case 'recipe': return <RecipeDetail key={route.id} id={route.id} />;
     case 'recipe-editor': return <RecipeEditor key={route.id ?? 'new'} id={route.id} />;
+    case 'recipe-import': return <RecipeImport />;
     case 'household': return <Household />;
     // App takes a pairing link over, and the effect above leaves an unknown address.
     case 'pair':

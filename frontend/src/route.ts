@@ -7,6 +7,7 @@ export type Route =
   | { screen: 'recipes' }
   | { screen: 'recipe'; id: string }
   | { screen: 'recipe-editor'; id?: string }
+  | { screen: 'recipe-import' }
   | { screen: 'household' }
   | { screen: 'pair'; key: string }
   | { screen: 'unknown' };
@@ -20,6 +21,7 @@ export function parseRoute(hash: string): Route {
   if (path === 'household') return { screen: 'household' };
   if (path === 'recipes') return { screen: 'recipes' };
   if (path === 'recipes/new') return { screen: 'recipe-editor' };
+  if (path === 'recipes/import') return { screen: 'recipe-import' };
   const recipe = path.match(/^recipes\/([1-9][0-9]*)(\/edit)?$/);
   if (recipe) return { screen: recipe[2] ? 'recipe-editor' : 'recipe', id: recipe[1] };
   const key = path.match(/^pair\/([\w-]+)$/)?.[1];

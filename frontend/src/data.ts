@@ -68,6 +68,8 @@ const affected = {
   recipe: ['recipe'],
   meal: ['planner', 'cooking'],
   batch: ['cooking'],
+  // Reading a recipe from a link saves nothing.
+  import: [],
 };
 
 /**
@@ -79,6 +81,6 @@ export function useSave<Saved = void>(change: keyof typeof affected) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ path, method, body }: Write) => api<Saved>(path, method, body, csrfToken),
-    onSuccess: () => client.invalidateQueries({ predicate: ({ queryKey }) => affected[change].includes(String(queryKey[0])) }),
+    onSuccess: () => client.invalidateQueries({ predicate: ({ queryKey }) => (affected[change] as readonly string[]).includes(String(queryKey[0])) }),
   });
 }

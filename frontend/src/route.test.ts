@@ -8,6 +8,7 @@ test('existing links open the same screen', () => {
   expect(parseRoute('#cooking/2026-01-05/12')).toEqual({ screen: 'cooking', week: '2026-01-05', batch: '12' });
   expect(parseRoute('#shopping/2026-01-05/2026-01-11')).toEqual({ screen: 'shopping', path: 'shopping/2026-01-05/2026-01-11' });
   expect(parseRoute('#recipes/new')).toEqual({ screen: 'recipe-editor' });
+  expect(parseRoute('#recipes/import')).toEqual({ screen: 'recipe-import' });
   expect(parseRoute('#recipes/7')).toEqual({ screen: 'recipe', id: '7' });
   expect(parseRoute('#recipes/7/edit')).toEqual({ screen: 'recipe-editor', id: '7' });
   expect(parseRoute('#household')).toEqual({ screen: 'household' });

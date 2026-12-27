@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Pencil, Plus } from 'lucide-react';
+import { ArrowLeft, Link, Pencil, Plus } from 'lucide-react';
 import { Loaded } from '../components/Loaded';
 import { Empty, LinkButton, Panel } from '../components/ui';
 import { queries } from '../data';
@@ -9,7 +9,15 @@ import { formatQuantity } from '../scripts/recipe-model';
 export function RecipeLibrary() {
   const recipes = useQuery(queries.recipes);
   return (
-    <Panel title="Recipe library" actions={<LinkButton look="primary" href="#recipes/new"><Plus aria-hidden="true" />Add recipe</LinkButton>}>
+    <Panel
+      title="Recipe library"
+      actions={(
+        <div className="flex flex-wrap gap-2">
+          <LinkButton href="#recipes/import"><Link aria-hidden="true" />Import from a link</LinkButton>
+          <LinkButton look="primary" href="#recipes/new"><Plus aria-hidden="true" />Add recipe</LinkButton>
+        </div>
+      )}
+    >
       <Loaded query={recipes}>{(list) => list.length === 0 ? <Empty>Add a recipe to use it in your meal plan.</Empty> : (
         <ul className="divide-y divide-line">
           {list.map((recipe) => (
