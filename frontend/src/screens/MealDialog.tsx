@@ -1,9 +1,8 @@
-import { Dialog } from '@base-ui/react/dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { X } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { backdropClass, ConfirmButton } from '../components/ConfirmButton';
+import { ConfirmButton } from '../components/ConfirmButton';
 import { CheckInput, Choice, DateInput, Form, PortionsInput } from '../components/fields';
+import { Popup } from '../components/Popup';
 import { Button, Fault, Loading, Message } from '../components/ui';
 import { queries, useSave } from '../data';
 import { errorMessage, isOutdated, type HouseholdMember } from '../scripts/api';
@@ -32,11 +31,9 @@ export function MealDialog({ open, opened, week, onClose, onSaved }: {
   const planned = week.meals.find((meal) => meal.id === opened.meal?.id);
   const meal = planned ?? opened.meal;
   const save = useSave<MealAssignment | undefined>('meal');
-  const pending = save.isPending;
   const start = useRef<HTMLButtonElement>(null);
 
   function close() {
-    if (pending) return;
     save.reset();
     onClose();
   }
@@ -48,27 +45,15 @@ export function MealDialog({ open, opened, week, onClose, onSaved }: {
   }
 
   return (
-    <Dialog.Root open={open} disablePointerDismissal onOpenChange={(next) => { if (!next) close(); }}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className={backdropClass} />
-        <Dialog.Popup
-          initialFocus={() => start.current ?? true} finalFocus={focusAfterClose}
-          className="fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100dvh-1.5rem)] w-[min(100%-1.5rem,36rem)] -translate-1/2 flex-col rounded-xl border border-line bg-panel shadow-xl transition-opacity duration-150 outline-none data-ending-style:opacity-0 data-starting-style:opacity-0"
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-line py-1.5 pr-2 pl-5">
-            <Dialog.Title className="text-base font-semibold">{opened.meal ? 'Edit meal' : 'Add meal'}</Dialog.Title>
-            <Dialog.Close
-              disabled={pending} aria-label="Close"
-              className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-raised hover:text-ink fine:size-9"
-            ><X aria-hidden="true" className="size-5" /></Dialog.Close>
-          </div>
-          <MealEditor
-            key={opened.opening} {...{ date, slot, meal, save, start }} onCancel={close}
-            onDone={(saved) => { onSaved(saved?.date); onClose(); }}
-          />
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <Popup
+      open={open} title={opened.meal ? 'Edit meal' : 'Add meal'} pending={save.isPending} onClose={close}
+      initialFocus={() => start.current ?? true} finalFocus={focusAfterClose}
+    >
+      <MealEditor
+        key={opened.opening} {...{ date, slot, meal, save, start }} onCancel={close}
+        onDone={(saved) => { onSaved(saved?.date); onClose(); }}
+      />
+    </Popup>
   );
 }
 

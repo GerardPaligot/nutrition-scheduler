@@ -19,6 +19,7 @@ The steps follow the [implementation sequence](../../PROJECT_SCOPE.md#implementa
 ## Other delivered work
 
 - **Cooking mode** ([issue 26](https://github.com/GerardPaligot/nutrition-scheduler/issues/26)) shows a planned batch step by step, with its quantities already scaled. The [cooking mode rules](../../PROJECT_SCOPE.md#cooking-mode) define it.
+- **Copying an earlier week** ([issue 23](https://github.com/GerardPaligot/nutrition-scheduler/issues/23)) starts a week from the meals of an earlier one. The [copy rules](../../PROJECT_SCOPE.md#copy-an-earlier-week) define it. Cooked batches now record their source recipe, which [issue 24](https://github.com/GerardPaligot/nutrition-scheduler/issues/24) needs.
 
 ## Next product step
 

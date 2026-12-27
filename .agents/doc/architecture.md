@@ -47,6 +47,7 @@ The backend is one Kotlin package, with one file per feature. A feature file hol
 | [`Members.kt`](../../backend/src/main/kotlin/nutrition/Members.kt) | Household members under `/api/members`. It also defines the shared helpers `requiredName`, `resourceId`, and `missing`. |
 | [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) | Recipes and the ingredient catalog under `/api/recipes` and `/api/ingredients`. It also builds the recipe snapshot of a cooked batch and loads recipes for the shopping list and the cooking guide. |
 | [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt) | Weekly meals, diners, and links from meals to batches under `/api/planner`. `PlannerCalendar` determines today's date and the start of a week. |
+| [`WeekCopy.kt`](../../backend/src/main/kotlin/nutrition/WeekCopy.kt) | `/api/planner/copy`: the preview of an earlier week's meals, and their copy to another week. |
 | [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) | Cooking batches under `/api/batches`: portion totals, the cooking guide, planned edits, row locks, and the change to cooked. |
 | [`Shopping.kt`](../../backend/src/main/kotlin/nutrition/Shopping.kt) | `/api/shopping`: the date range, the batches and meals that the list uses, and the saved quantities at home. |
 | [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) | Scaling, unit conversion, totals, and quantities to buy for ingredients, for the shopping list and the cooking guide. It has no database or HTTP code. |
@@ -67,8 +68,8 @@ The interface is a single page built with React, Base UI, Tailwind CSS, and TanS
 | [`useWakeLock.ts`](../../frontend/src/useWakeLock.ts) | Keeps the screen on while a batch is cooked, and reports when the browser cannot. |
 | [`theme.ts`](../../frontend/src/theme.ts), [`storage.ts`](../../frontend/src/storage.ts) | Theme choice, and the preferences that the browser keeps on the device. |
 | [`styles.css`](../../frontend/src/styles.css) | Colors of both themes as CSS variables, and the names that Tailwind uses for them. |
-| [`components/`](../../frontend/src/components/) | Shared building blocks: actions, panels, status labels, messages, fields, and removal questions. |
-| [`screens/`](../../frontend/src/screens/) | One file per screen, and one for the meal dialog. |
+| [`components/`](../../frontend/src/components/) | Shared building blocks: actions, panels, status labels, messages, fields, the dialog frame, and removal questions. |
+| [`screens/`](../../frontend/src/screens/) | One file per screen, and one for each of the two planner dialogs. |
 | [`scripts/api.ts`](../../frontend/src/scripts/api.ts) | `fetch` wrapper that sends the CSRF token and turns error responses into `ApiError`. It also defines the session, device, and member types. |
 | [`scripts/*-model.ts`](../../frontend/src/scripts/) | API types and pure functions. |
 
@@ -101,7 +102,7 @@ The tables are defined by the [migrations](../../backend/src/main/resources/db/m
 - A **pairing key** works once, for ten minutes. The database stores only its hash. A key from `provision` or `manager-key` pairs a managing device, which can pair and remove others. A key from the **Household** screen pairs a device that cannot.
 - A **recipe** has ordered ingredient lines and ordered steps. Each line refers to an ingredient in the household catalog. The catalog identifies an ingredient by its lowercase, Unicode-normalized name.
 - A **meal assignment** has a date, a slot, and one or more members as diners. It refers to either a recipe or a batch, never both. A check constraint in [`V6__cooking_batches.sql`](../../backend/src/main/resources/db/migration/V6__cooking_batches.sql) enforces this rule.
-- A **cooking batch** can supply several meal assignments. It refers to a recipe while it is planned, and holds a snapshot after it is cooked.
+- A **cooking batch** can supply several meal assignments. It refers to a recipe while it is planned. After it is cooked, it holds a snapshot and the ID of its source recipe.
 
 - A **shopping list** belongs to one household and one date range. It holds the quantities at home, each attached to an ingredient and a measurement family. Another range is another list. The backend creates the list with its first entry.
 
@@ -109,20 +110,30 @@ The required quantities and the quantities to buy are not stored. The backend ca
 
 ## Cooking batch lifecycle
 
-A batch is either planned or cooked. No status column exists. A planned batch has a `recipe_id`. A cooked batch has a `recipe_snapshot` and no `recipe_id`. A check constraint in `V6__cooking_batches.sql` rejects any other combination.
+A batch is either planned or cooked. No status column exists. A planned batch has a `recipe_id`. A cooked batch has a `recipe_snapshot` and no `recipe_id`. The check constraint in [`V9__batch_source_recipe.sql`](../../backend/src/main/resources/db/migration/V9__batch_source_recipe.sql) rejects any other combination.
 
-1. **Creation.** Saving a meal with a recipe and a `newCookDate` creates a planned batch in [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt). There is no endpoint that creates a batch alone.
+1. **Creation.** Saving a meal with a recipe and a `newCookDate` creates a planned batch in [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt). Copying a week also creates planned batches, in [`WeekCopy.kt`](../../backend/src/main/kotlin/nutrition/WeekCopy.kt). There is no endpoint that creates a batch alone.
 2. **Planned.** The batch uses the current recipe, so recipe edits affect it. Its yield is `fixed_yield`, or the total portions of its meals when `fixed_yield` is null. The cook date and the fixed yield can change. The batch can be deleted when no meal refers to it.
    `GET /api/batches/{id}/cooking` returns the guide for the cooking screen: the current recipe with its steps, and the ingredients scaled to the planned yield. It returns 409 for a cooked batch and for a yield of zero. It changes nothing.
 3. **Marked cooked.** `POST /api/batches/{id}/cook` in [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) requires a planned yield above zero, a cook date that is not in the future, and a positive cooked yield. One transaction makes these changes:
    - It saves the recipe name, base portions, and ingredient lines as JSON in `recipe_snapshot`. The snapshot does not include the preparation steps.
    - It saves the planned yield in `prepared_portions` and the actual yield in `cooked_yield`.
-   - It clears `recipe_id` and `fixed_yield`.
+   - It moves `recipe_id` to `source_recipe_id`. It keeps `fixed_yield`, so that a copy of the batch has the same fixed size.
 4. **Cooked.** Later recipe edits do not affect the batch. The API rejects changes to its cook date or yield, its deletion, and a second cook request. Its meals stay linked, and meals can still be linked or unlinked.
+
+`source_recipe_id` only says which recipe a copy uses. Take the name and the ingredients of a cooked batch from `recipe_snapshot`, never from its source recipe. The column is null for a batch that was cooked before `V9__batch_source_recipe.sql`. That batch also lost its fixed yield, so its copy follows the portions of its meals.
 
 The shopping list includes only planned batches with a yield above zero. A cooked batch no longer contributes ingredients.
 
 The backend reports a shortage when meals use more portions than the batch yields. It does not reject the meal.
+
+## Copy of an earlier week
+
+`GET /api/planner/copy?from=…&to=…` returns the meals of the week `from` with their dates in the week `to`. `POST /api/planner/copy` saves the selected ones and returns the target week.
+
+- **One set of rules.** `copyableMeals` in [`WeekCopy.kt`](../../backend/src/main/kotlin/nutrition/WeekCopy.kt) builds the list for both requests. It moves the dates and finds the recipe of each meal. For a cooked batch without a `source_recipe_id`, it takes the newest recipe with exactly the same name. A meal without a recipe has a null `recipeId` in the preview.
+- **Same meals as the preview.** The client sends the version of each selected meal and of its batch. The backend returns 409 and saves nothing if one of them changed, left the week, or lost its recipe.
+- **One transaction.** The copy only inserts rows. It reads the earlier week in a `REPEATABLE READ` transaction and needs no row locks. The versions of the original meals and batches do not change.
 
 ## Rules for changes
 
