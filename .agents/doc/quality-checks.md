@@ -63,7 +63,7 @@ TEST_DATABASE_URL=jdbc:postgresql://127.0.0.1:5433/postgres TEST_DATABASE_USER=p
 docker stop nutrition-test-db
 ```
 
-Each test creates a schema, applies all the Flyway migrations to it, and drops it at the end. The tests send requests to the Ktor application in process. They cover pairing, separation between households, transactions, rejection of stale edits, and shopping list queries.
+Each test creates a schema, applies all the Flyway migrations to it, and drops it at the end. The tests send requests to the Ktor application in process. They cover pairing, separation between households, transactions, rejection of stale edits, the cooking guide, and shopping list queries.
 
 They do not cover nginx, the Docker images, the frontend, or the migration of a database that already contains data.
 

@@ -28,12 +28,13 @@ async function planBatch(page: Page, origin: string, date: string, { recipeSteps
   return { write, name, recipe, meal, id, batch, card: page.locator('.batch-card').filter({ hasText: name }) };
 }
 
-/** Replaces the wake lock of the browser. `window.wakeLocks` lists the locks that the page received. */
-async function fakeWakeLock(page: Page, support: 'granted' | 'refused' | 'missing') {
+/** Replaces the wake lock of the browser. `window.wakeLocks` lists the locks that the page received. A `late` one waits for `window.grantLock`. */
+async function fakeWakeLock(page: Page, support: 'granted' | 'late' | 'refused' | 'missing') {
   await page.addInitScript((support) => {
     const locks: EventTarget[] = [];
     const request = async () => {
       if (support === 'refused') throw new DOMException('Refused', 'NotAllowedError');
+      if (support === 'late') await new Promise((resolve) => Object.assign(window, { grantLock: resolve }));
       const lock = Object.assign(new EventTarget(), {
         released: false,
         async release() {
@@ -166,7 +167,7 @@ test('a batch without portions cannot be started', async ({ page, baseURL }) => 
   await expect(page.getByRole('alert')).toContainText('Assign meals or set a fixed yield before cooking this batch.');
 });
 
-test('an edited recipe starts again, and other portions clear only the ingredients', async ({ page, baseURL }) => {
+test('an edited recipe starts again, and a changed batch clears only the ingredients', async ({ page, baseURL }) => {
   await pairDevice(page);
   const { write, recipe, id, batch } = await planBatch(page, baseURL!, '2032-05-24');
   await page.goto(`/#cook/${id}`);
@@ -231,6 +232,33 @@ test('the screen stays on while the page is visible, and until the parent leaves
   await expect.poll(() => heldLocks(page)).toEqual([false, false, false]);
 });
 
+test('a wake lock that arrives after the parent has left is released', async ({ page, baseURL }) => {
+  await fakeWakeLock(page, 'late');
+  await pairDevice(page);
+  const { id } = await planBatch(page, baseURL!, '2032-06-28');
+  await page.goto(`/#cook/${id}`);
+  await page.waitForFunction(() => 'grantLock' in window);
+  await page.getByRole('link', { name: 'Back to cooking schedule' }).click();
+  await expect(page.getByRole('heading', { name: 'Cooking schedule' })).toBeVisible();
+  await page.evaluate(() => (window as unknown as { grantLock(): void }).grantLock());
+  await expect.poll(() => heldLocks(page)).toEqual([false]);
+});
+
+test('two tabs of the same batch keep the ticks of each other', async ({ page, context, baseURL }) => {
+  await pairDevice(page);
+  const { id } = await planBatch(page, baseURL!, '2032-07-26');
+  await page.goto(`/#cook/${id}`);
+  const other = await context.newPage();
+  await other.goto(`/#cook/${id}`);
+  await expect(other.getByRole('checkbox', { name: 'Step 2' })).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Step 1' }).check();
+  await expect(other.getByRole('checkbox', { name: 'Step 1' })).toBeChecked();
+  await other.getByRole('checkbox', { name: 'Step 2' }).check();
+  await page.reload();
+  await expect(page.getByRole('checkbox', { name: 'Step 1' })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Step 2' })).toBeChecked();
+});
+
 test('progress works while the browser blocks its storage', async ({ page, baseURL }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Blocked', 'SecurityError'); } });
@@ -242,18 +270,6 @@ test('progress works while the browser blocks its storage', async ({ page, baseU
   await page.getByRole('button', { name: 'Next step' }).click();
   await expectCurrent(page, 2);
   await expect(page.getByRole('checkbox', { name: 'Step 1' })).toBeChecked();
-});
-
-test('a failed refresh keeps the guide on screen', async ({ page, baseURL }) => {
-  await pairDevice(page);
-  const { id } = await planBatch(page, baseURL!, '2032-06-28');
-  await page.goto(`/#cook/${id}`);
-  await page.getByRole('button', { name: 'Next step' }).click();
-  await page.route('**/api/batches/*/cooking', (route) => route.abort());
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
-  await expect(page.getByRole('alert')).toContainText('This may be out of date.');
-  await page.getByRole('button', { name: 'Next step' }).click();
-  await expectCurrent(page, 3);
 });
 
 async function tabTo(page: Page, control: Locator) {

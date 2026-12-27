@@ -256,7 +256,7 @@ class PostgresIntegrationTest {
             val planned = guide(cookie)
             assertEquals(HttpStatusCode.OK, planned.status)
             assertEquals(Json.parseToJsonElement("""{"batchId":${meal["batchId"]},"name":"Bolognese","cookDate":"2020-06-01",
-                "portions":6,"basePortions":12,"recipeVersion":1,"steps":["Boil","Serve"],"ingredients":[
+                "portions":6,"basePortions":12,"batchVersion":1,"recipeVersion":1,"steps":["Boil","Serve"],"ingredients":[
                 {"name":"Pasta","quantity":"400","unit":"G"},{"name":"Onion","quantity":"0.5","unit":"COUNT"}]}"""),
                 Json.parseToJsonElement(planned.bodyAsText()))
             assertEquals(HttpStatusCode.NotFound, guide(foreign).status)

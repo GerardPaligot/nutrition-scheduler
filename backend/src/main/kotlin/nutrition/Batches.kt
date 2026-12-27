@@ -77,6 +77,7 @@ private data class CookingGuide(
     val cookDate: String,
     val portions: Long,
     val basePortions: Int,
+    val batchVersion: Long,
     val recipeVersion: Long,
     val ingredients: List<IngredientDraft>,
     val steps: List<String>,
@@ -191,7 +192,7 @@ internal fun Route.batchRoutes(database: Database, web: WebAccess, calendar: Pla
             val portions = batch.portions.yield
             if (portions <= 0) throw ApiError(HttpStatusCode.Conflict, "Assign meals or set a fixed yield before cooking this batch.")
             val recipe = recipeDetail(access.householdId, batch.recipeId)
-            CookingGuide(batch.id, recipe.name, batch.cookDate, portions, recipe.basePortions, recipe.version,
+            CookingGuide(batch.id, recipe.name, batch.cookDate, portions, recipe.basePortions, batch.version, recipe.version,
                 scaledIngredients(recipe.ingredients, portions, recipe.basePortions), recipe.steps)
         }
         call.respond(guide)

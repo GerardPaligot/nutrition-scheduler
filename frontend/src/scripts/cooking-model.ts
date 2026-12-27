@@ -7,6 +7,8 @@ export interface CookingGuide {
   cookDate: string;
   portions: number;
   basePortions: number;
+  /** Increases with every change to the batch or its meals, and so with every change to `portions`. */
+  batchVersion: number;
   recipeVersion: number;
   ingredients: IngredientLine[];
   steps: string[];
@@ -15,22 +17,22 @@ export interface CookingGuide {
 /** Zero-based positions of the current step, the ticked steps, and the ticked ingredients. */
 export interface Progress { current: number; steps: number[]; ingredients: number[] }
 
-type Shown = Pick<CookingGuide, 'recipeVersion' | 'portions' | 'ingredients' | 'steps'>;
+type Shown = Pick<CookingGuide, 'batchVersion' | 'recipeVersion' | 'ingredients' | 'steps'>;
 
-/** Holds positions only, because no household data may stay in the browser after the device is unpaired. */
-export function storeProgress({ recipeVersion, portions }: Shown, progress: Progress) {
-  return JSON.stringify({ recipeVersion, portions, ...progress });
+/** Holds positions and versions only, because no household data may stay in the browser after the device is unpaired. */
+export function storeProgress({ batchVersion, recipeVersion }: Shown, progress: Progress) {
+  return JSON.stringify({ batchVersion, recipeVersion, ...progress });
 }
 
-export function readProgress(stored: string | null, { recipeVersion, portions, ingredients, steps }: Shown): Progress {
+export function readProgress(stored: string | null, { batchVersion, recipeVersion, ingredients, steps }: Shown): Progress {
   const saved = parse(stored);
   // An edited recipe can have other lines at the same positions.
   if (saved.recipeVersion !== recipeVersion) return { current: 0, steps: [], ingredients: [] };
   return {
     current: isPosition(saved.current, steps.length) ? saved.current : 0,
     steps: positions(saved.steps, steps.length),
-    // Other portions need other quantities, so that a measured ingredient is no longer right.
-    ingredients: saved.portions === portions ? positions(saved.ingredients, ingredients.length) : [],
+    // A changed batch can need other quantities, so that a measured ingredient is no longer right.
+    ingredients: saved.batchVersion === batchVersion ? positions(saved.ingredients, ingredients.length) : [],
   };
 }
 

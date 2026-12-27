@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Check, MonitorOff } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CheckInput } from '../components/fields';
 import { Loaded } from '../components/Loaded';
 import { Button, LinkButton, Panel } from '../components/ui';
@@ -33,6 +33,15 @@ function Guide({ guide }: { guide: CookingGuide }) {
   const canTurnOff = useWakeLock();
   const currentStep = useRef<HTMLLIElement>(null);
   const scrolledTo = useRef(0);
+
+  useEffect(() => {
+    // Another tab can show the same batch. Follow its ticks, so that the next change here does not erase them.
+    function follow(event: StorageEvent) {
+      if (event.key === key) setStored(event.newValue);
+    }
+    window.addEventListener('storage', follow);
+    return () => window.removeEventListener('storage', follow);
+  }, [key]);
 
   useLayoutEffect(() => {
     // The first step needs no scroll when the screen opens.

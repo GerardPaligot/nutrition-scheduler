@@ -45,7 +45,7 @@ The backend is one Kotlin package, with one file per feature. A feature file hol
 | [`Main.kt`](../../backend/src/main/kotlin/nutrition/Main.kt) | Startup, configuration, JSON and error handling, `/api/health`, and registration of the feature routes. |
 | [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt) | Households, paired devices, pairing keys, `provision`, and `manager-key`. It serves `/api/session`, `/api/pair`, and `/api/devices`, and defines helpers that the other files share: `requireHousehold`, `Database.query`, and `ApiError`. |
 | [`Members.kt`](../../backend/src/main/kotlin/nutrition/Members.kt) | Household members under `/api/members`. It also defines the shared helpers `requiredName`, `resourceId`, and `missing`. |
-| [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) | Recipes and the ingredient catalog under `/api/recipes` and `/api/ingredients`. It also builds the recipe snapshot of a cooked batch and loads recipes for the shopping list. |
+| [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) | Recipes and the ingredient catalog under `/api/recipes` and `/api/ingredients`. It also builds the recipe snapshot of a cooked batch and loads recipes for the shopping list and the cooking guide. |
 | [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt) | Weekly meals, diners, and links from meals to batches under `/api/planner`. `PlannerCalendar` determines today's date and the start of a week. |
 | [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) | Cooking batches under `/api/batches`: portion totals, the cooking guide, planned edits, row locks, and the change to cooked. |
 | [`Shopping.kt`](../../backend/src/main/kotlin/nutrition/Shopping.kt) | `/api/shopping`: the date range, and the batches and meals that the list uses. |
@@ -81,7 +81,7 @@ Each kind of state has one owner:
 - **Current screen.** The URL fragment, such as `#planner/2026-01-05`. nginx returns a 404 for unknown paths, so do not add routes that use the path.
 - **Household data.** The TanStack Query client. `App` creates one client for each paired session and clears it with the session. A 401 response to any request ends the session, so no household data remains in the browser.
 - **Form input.** A draft in the component that shows the form.
-- **Cooking progress.** `CookBatch` holds it and stores it on the device with `storage.ts`, one entry for each batch. [`cooking-model.ts`](../../frontend/src/scripts/cooking-model.ts) reads and writes the entry. It holds positions, the recipe version, and the portions, but no names or text, because the entry remains after the device is unpaired.
+- **Cooking progress.** `CookBatch` holds it and stores it on the device with `storage.ts`, one entry for each batch. [`cooking-model.ts`](../../frontend/src/scripts/cooking-model.ts) reads and writes the entry. It holds positions and the versions of the batch and the recipe, but no names, text, or portions, because the entry remains after the device is unpaired.
 
 ### Rules for a screen
 
