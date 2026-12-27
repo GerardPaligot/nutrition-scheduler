@@ -100,6 +100,10 @@ class RecipeImportTest {
         fun texts(fields: String) = recipe(fields).ingredients.map { it.text }
         assertEquals(listOf("1 leek", "2 onions", "salt", """{"amount":"3"}"""),
             texts(""""recipeIngredient":["1 leek"," ","",{"name":"2 onions"},{"text":"salt"},{"amount":"3"},null]"""))
+        // Another field can hold the quantity, so the parent sees the whole object.
+        val structured = """{"@type":"PropertyValue","name":"flour","value":200,"unitText":"g"}"""
+        assertEquals(listOf(ImportedIngredient(structured, null)), recipe(""""recipeIngredient":[$structured]""").ingredients)
+        assertEquals(listOf("2 onions"), texts(""""recipeIngredient":[{"@type":"Thing","name":"2 onions"}]"""))
         assertEquals(listOf("1 leek", "2 onions"), texts(""""ingredients":["1 leek","2&nbsp;onions"]"""))
         assertEquals(listOf("1 leek", "2 onions"), texts(""""recipeIngredient":"1 leek<br>2 onions""""))
     }
@@ -121,6 +125,12 @@ class RecipeImportTest {
                 {"@type":"HowToStep"}
             ]"""),
         )
+        assertEquals(listOf("Sauce: Use a large pan.", "Chop.", "Simmer."), steps("""{"@type":"HowToSection","name":"Sauce",
+            "text":"Use a large pan.","itemListElement":[{"@type":"HowToStep","text":"Chop."},{"@type":"HowToStep","text":"Simmer."}]}"""))
+        assertEquals(listOf("Boil. Drain.", "Keep the water."), steps("""{"@type":"HowToStep","text":"Boil. Drain.","itemListElement":[
+            {"@type":"HowToDirection","text":"Boil."},{"@type":"HowToDirection","text":"Drain."},{"@type":"HowToTip","text":"Keep the water."}]}"""))
+        assertEquals(listOf("Chop.", "Cook."), steps("""{"@type":"ItemList","itemListElement":[
+            {"@type":"ListItem","position":1,"item":{"@type":"HowToStep","text":"Chop."}},{"@type":"ListItem","item":"Cook."}]}"""))
         assertEquals(listOf("Chop."), steps("""{"@type":"ItemList","itemListElement":{"@type":"HowToStep","text":"Chop."}}"""))
     }
 }

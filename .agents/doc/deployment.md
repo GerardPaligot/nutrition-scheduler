@@ -34,21 +34,27 @@ release=/path/to/release.sh      # scripts/release.sh in the vps:app-release ski
    git diff --name-only CURRENT HEAD -- backend/src/main/resources/db/migration
    ```
 
-5. Release the commit.
+5. Check that the running backend can reach the internet, which the recipe import needs. The command must print `200`. If it fails, every import shows "The website could not be reached." or "The website took too long to answer."
+
+   ```sh
+   ssh "$target" "docker exec nutrition-prod-backend-1 curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}\n' https://example.com/"
+   ```
+
+6. Release the commit.
 
    ```sh
    "$release" "$target"
    ```
 
-6. [Check the release](#check-a-release).
+7. [Check the release](#check-a-release).
 
 If the SSH connection drops, the release continues on the VPS. Run `status` before you do anything else.
 
 ### First release
 
-The first release has no `current` commit, so skip step 4. It also has no earlier release to restore. If the start fails, `vps-app` leaves the containers as they are. Read `~/apps/nutrition/release.log` on the VPS, fix the cause in a new commit, and release that commit.
+The first release has no `current` commit and no running backend, so skip steps 4 and 5. It also has no earlier release to restore. If the start fails, `vps-app` leaves the containers as they are. Read `~/apps/nutrition/release.log` on the VPS, fix the cause in a new commit, and release that commit.
 
-After the containers start, complete these steps once, before you check the release:
+After the containers start, make the internet check of step 5. Then complete these steps once, before you check the release:
 
 1. Activate the prepared route from the VPS workspace. Follow the runbook there, and check that the other applications still work.
 2. Create the household. Replace the example name.
@@ -78,11 +84,7 @@ After the containers start, complete these steps once, before you check the rele
 4. Save a recipe on one device, then reload the recipes on the other device. The recipe must appear.
 5. Open the planner, cooking, and shopping screens.
 
-After the first release that contains the recipe import, and after each change to the network of the VPS, check that the backend can reach the internet. The command must print `200`. If it fails, every import shows "The website could not be reached."
-
-```sh
-ssh "$target" "docker exec nutrition-prod-backend-1 curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}\n' https://example.com/"
-```
+After each change to the network of the VPS, [check the internet access](#release-a-commit) of the backend again, as in step 5 of a release.
 
 After the first release and after each change to the route, also make these checks:
 

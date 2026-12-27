@@ -136,7 +136,7 @@ Only `/api/health` and `/api/pair` do not call `requireHousehold`. The routes un
 
 ### Check the origin and the CSRF token on writes
 
-Pass `write = true` to `requireHousehold` in every route that changes data. In [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt), this option requires the `Origin` header to equal `APP_ORIGIN` and the `X-CSRF-Token` header to equal the device's CSRF token. The backend returns 403 if either check fails.
+Pass `write = true` to `requireHousehold` in every route that changes data or makes the backend fetch a web page. In [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt), this option requires the `Origin` header to equal `APP_ORIGIN` and the `X-CSRF-Token` header to equal the device's CSRF token. The backend returns 403 if either check fails.
 
 Pairing checks only the origin and the key, because the device has no CSRF token yet. In the frontend, `useSave` in [`data.ts`](../../frontend/src/data.ts) sends the session's `csrfToken` with each write.
 

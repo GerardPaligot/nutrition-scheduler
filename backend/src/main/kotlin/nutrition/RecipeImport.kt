@@ -97,6 +97,11 @@ private fun recipesIn(blocks: List<JsonElement>): List<JsonObject> = buildList {
     }
 }
 
+/** The name or text of an object that holds nothing else. Another field can hold the quantity. */
+private fun soleText(entry: JsonObject): String =
+    entry.filterKeys { !it.startsWith('@') }.entries.singleOrNull()
+        ?.takeIf { it.key == "name" || it.key == "text" }?.value.plain()
+
 private fun ingredientTexts(recipe: JsonObject): List<String> =
     listOf("recipeIngredient", "ingredients").map { key ->
         when (val value = recipe[key]) {
@@ -104,7 +109,7 @@ private fun ingredientTexts(recipe: JsonObject): List<String> =
             else -> value.items().map { entry ->
                 when (entry) {
                     is JsonPrimitive -> entry.plain()
-                    is JsonObject -> entry["name"].plain().ifEmpty { entry["text"].plain() }.ifEmpty { entry.toString() }
+                    is JsonObject -> soleText(entry).ifEmpty { entry.toString() }
                     is JsonArray -> entry.toString()
                 }
             }.filter { it.isNotEmpty() }
@@ -121,8 +126,11 @@ private fun steps(instructions: JsonElement?): List<String> = when (instructions
     is JsonArray -> instructions.flatMap { if (it is JsonPrimitive) listOf(it.plain()) else steps(it) }
     is JsonObject -> {
         val name = instructions["name"].plain()
-        val content = listOf(instructions["text"].plain()).filter { it.isNotEmpty() }
-            .ifEmpty { steps(instructions["itemListElement"]) }
+        val text = instructions["text"].plain()
+        val parts = steps(instructions["itemListElement"]) + steps(instructions["item"])
+        // The text of a step often repeats its parts.
+        val content = listOf(text).filter { it.isNotEmpty() } +
+            if (instructions.isA("HowToStep")) parts.filter { it !in text } else parts
         when {
             content.isEmpty() -> listOf(name)
             name.isNotEmpty() && instructions.isA("HowToSection") ->

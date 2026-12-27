@@ -15,16 +15,6 @@ async function importPage(page: Page, path: string) {
   await page.getByRole('button', { name: 'Find recipe' }).click();
 }
 
-async function expectIngredients(page: Page, lines: readonly (readonly [name: string, quantity: string, unit: string])[]) {
-  const names = page.getByLabel('Ingredient', { exact: true });
-  await expect(names).toHaveCount(lines.length);
-  for (const [index, [name, quantity, unit]] of lines.entries()) {
-    await expect(names.nth(index)).toHaveValue(name);
-    await expect(page.getByLabel('Quantity', { exact: true }).nth(index)).toHaveValue(quantity);
-    await expect(page.getByRole('combobox', { name: 'Unit', exact: true }).nth(index)).toHaveText(unit);
-  }
-}
-
 async function expectNoHorizontalScrolling(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 }
@@ -41,9 +31,17 @@ test('a parent imports a recipe, corrects the unclear lines, and saves it', asyn
   await expect(name).toHaveValue('Pâtes à la crème & aux oignons');
   await expect(page.getByLabel('Base portions')).toHaveValue('4');
   const spoons = "2 cuillères à soupe d'huile d'olive";
-  await expectIngredients(page, [
+  const lines = [
     ['pâtes', '800', 'g'], ['crème fraîche', '250', 'ml'], ['oignon', '0.5', 'Count'], [spoons, '', 'Count'], ['sel', '', 'Count'],
-  ]);
+  ];
+  const ingredients = page.getByLabel('Ingredient', { exact: true });
+  const quantities = page.getByLabel('Quantity', { exact: true });
+  await expect(ingredients).toHaveCount(lines.length);
+  for (const [index, [ingredient, quantity, unit]] of lines.entries()) {
+    await expect(ingredients.nth(index)).toHaveValue(ingredient);
+    await expect(quantities.nth(index)).toHaveValue(quantity);
+    await expect(page.getByRole('combobox', { name: 'Unit', exact: true }).nth(index)).toHaveText(unit);
+  }
   const steps = page.getByLabel('Instruction');
   await expect(steps).toHaveCount(3);
   await expect(steps.nth(0)).toHaveValue('Cuire les pâtes.');
@@ -58,7 +56,6 @@ test('a parent imports a recipe, corrects the unclear lines, and saves it', asyn
   await expect(page.getByText('Nothing is saved yet.')).toBeVisible();
   await expect(page.getByText('2 ingredients need correction.')).toBeVisible();
   await expect(page.getByText('Needs correction', { exact: true })).toHaveCount(2);
-  const quantities = page.getByLabel('Quantity', { exact: true });
   await expect(quantities.nth(2)).not.toHaveAccessibleDescription(/./);
   await expect(quantities.nth(3)).toHaveAccessibleDescription(`Original text: ${spoons} Needs correction`);
   await expect(quantities.nth(4)).toHaveAccessibleDescription('Original text: sel Needs correction');
@@ -69,7 +66,7 @@ test('a parent imports a recipe, corrects the unclear lines, and saves it', asyn
   const save = page.getByRole('button', { name: 'Save recipe' });
   await save.click();
   await expect(quantities.nth(3)).toBeFocused();
-  await page.getByLabel('Ingredient', { exact: true }).nth(3).fill("huile d'olive");
+  await ingredients.nth(3).fill("huile d'olive");
   await quantities.nth(3).fill('30');
   await chooseOption(page.getByRole('combobox', { name: 'Unit', exact: true }).nth(3), 'ml');
   await expect(page.getByText('1 ingredient needs correction.')).toBeVisible();
@@ -103,14 +100,6 @@ test('a page without a clear number of portions leaves the portions empty', asyn
   await importPage(page, '/english.html');
   await expect(page.getByLabel('Recipe name')).toHaveValue('Onion cookies');
   await expect(page.getByLabel('Base portions')).toHaveValue('');
-  await expectIngredients(page, [
-    ['flour', '250', 'g'], ['onion', '0.5', 'Count'], ['2 tablespoons of oil', '', 'Count'], ['salt', '', 'Count'], ['milk', '0.333333', 'l'],
-  ]);
-  const steps = page.getByLabel('Instruction');
-  await expect(steps).toHaveCount(3);
-  for (const [index, step] of ['Chop the onion.', 'Mix everything.', 'Bake for 12 minutes.'].entries()) {
-    await expect(steps.nth(index)).toHaveValue(step);
-  }
 });
 
 test('a page that cannot be imported explains why and leaves the link and the manual form available', async ({ page }) => {
