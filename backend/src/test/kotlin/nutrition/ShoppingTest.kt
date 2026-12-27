@@ -14,6 +14,17 @@ class ShoppingTest {
     private fun ingredient(id: Long, name: String, amount: String, unit: IngredientUnit = IngredientUnit.COUNT) =
         ShoppingIngredient(id, name, amount.toBigDecimal(), unit)
 
+    private fun shoppingLines(batches: List<ShoppingBatch>, recipes: Map<Long, ShoppingRecipe>) =
+        shoppingLines(ingredientTotals(batches, recipes), emptyMap())
+
+    /** The line of a single ingredient, with [atHome] as the saved entry. */
+    private fun line(required: String, unit: IngredientUnit, atHome: MeasuredQuantity?) = shoppingLines(
+        ingredientTotals(listOf(batch(1, 1, 1)), mapOf(1L to ShoppingRecipe(1, listOf(ingredient(1, "Pasta", required, unit))))),
+        mapOf(IngredientKey(1, unit.family) to AtHomeEntry(atHome, 1)),
+    ).single()
+
+    private fun entry(quantity: String, unit: IngredientUnit) = atHomeQuantity(Amount(quantity, unit), unit.family)
+
     @Test
     fun `default range uses the household calendar and supports inclusive one-day ranges`() {
         val calendar = PlannerCalendar(clock = Clock.fixed(Instant.parse("2026-11-29T23:30:00Z"), ZoneOffset.UTC))
@@ -29,7 +40,7 @@ class ShoppingTest {
     fun `six portions scale the bolognese ingredients and retain fractional counts`() {
         val recipe = ShoppingRecipe(12, listOf(ingredient(1, "Pasta", "800", IngredientUnit.G),
             ingredient(2, "Onion", "1"), ingredient(3, "Diced vegetables", "3")))
-        val amounts = shoppingLines(listOf(batch(1, 1, 6)), mapOf(1L to recipe)).associate { it.name to it.quantity }
+        val amounts = shoppingLines(listOf(batch(1, 1, 6)), mapOf(1L to recipe)).associate { it.name to it.required.quantity }
         assertEquals(mapOf("Pasta" to "400", "Onion" to "0.5", "Diced vegetables" to "1.5"), amounts)
     }
 
@@ -41,10 +52,10 @@ class ShoppingTest {
             ingredient(2, "Milk", "0.1", IngredientUnit.L), ingredient(3, "Pasta", "50", IngredientUnit.G)))
         val lines = shoppingLines(listOf(batch(1, 1, 12), batch(2, 2, 1)), mapOf(1L to fullBolognese, 2L to secondRecipe))
         assertEquals(listOf(
-            ShoppingLine(2, "Milk", MeasurementFamily.VOLUME, "1", IngredientUnit.L),
-            ShoppingLine(1, "Pasta", MeasurementFamily.COUNT, "2", IngredientUnit.COUNT),
-            ShoppingLine(1, "Pasta", MeasurementFamily.MASS, "1", IngredientUnit.KG),
-            ShoppingLine(3, "Pasta", MeasurementFamily.MASS, "50", IngredientUnit.G),
+            ShoppingLine(2, "Milk", MeasurementFamily.VOLUME, Amount("1", IngredientUnit.L), null, Amount("1", IngredientUnit.L), 0),
+            ShoppingLine(1, "Pasta", MeasurementFamily.COUNT, Amount("2", IngredientUnit.COUNT), null, Amount("2", IngredientUnit.COUNT), 0),
+            ShoppingLine(1, "Pasta", MeasurementFamily.MASS, Amount("1", IngredientUnit.KG), null, Amount("1", IngredientUnit.KG), 0),
+            ShoppingLine(3, "Pasta", MeasurementFamily.MASS, Amount("50", IngredientUnit.G), null, Amount("50", IngredientUnit.G), 0),
         ), lines)
     }
 
@@ -53,8 +64,65 @@ class ShoppingTest {
         val recipe = ShoppingRecipe(3, listOf(ingredient(1, "Onion", "1")))
         val recipes = mapOf(1L to recipe)
         val batches = (1L..3L).map { batch(it, 1, 1) }
-        assertEquals("0.334", shoppingLines(batches.take(1), recipes).single().quantity)
-        assertEquals("0.667", shoppingLines(batches.take(2), recipes).single().quantity)
-        assertEquals("1", shoppingLines(batches, recipes).single().quantity)
+        assertEquals("0.334", shoppingLines(batches.take(1), recipes).single().required.quantity)
+        assertEquals("0.667", shoppingLines(batches.take(2), recipes).single().required.quantity)
+        assertEquals("1", shoppingLines(batches, recipes).single().required.quantity)
+    }
+
+    @Test
+    fun `the quantity at home reduces what is left to buy and keeps the unit that the parent chose`() {
+        for (atHome in listOf(Amount("300", IngredientUnit.G), Amount("0.3", IngredientUnit.KG))) {
+            val saved = entry(atHome.quantity, atHome.unit)
+            assertEquals(ShoppingLine(1, "Pasta", MeasurementFamily.MASS, Amount("800", IngredientUnit.G), atHome,
+                Amount("500", IngredientUnit.G), 1), line("800", IngredientUnit.G, saved))
+            val grown = line("1", IngredientUnit.KG, saved)
+            assertEquals(Amount("1", IngredientUnit.KG), grown.required)
+            assertEquals(Amount("700", IngredientUnit.G), grown.toBuy)
+        }
+        assertEquals(Amount("0", IngredientUnit.G), line("800", IngredientUnit.G, entry("2", IngredientUnit.KG)).toBuy)
+        val cleared = line("800", IngredientUnit.G, null)
+        assertNull(cleared.atHome)
+        assertEquals(Amount("800", IngredientUnit.G), cleared.toBuy)
+        assertEquals(1, cleared.version)
+    }
+
+    @Test
+    fun `a credited third stays exact when the requirement grows`() {
+        val recipes = mapOf(1L to ShoppingRecipe(3, listOf(ingredient(1, "Onion", "1"))))
+        val key = IngredientKey(1, MeasurementFamily.COUNT)
+        val third = ingredientTotals(listOf(batch(1, 1, 1)), recipes)
+        val credited = mapOf(key to AtHomeEntry(MeasuredQuantity(third.getValue(key).quantity, IngredientUnit.COUNT), 1))
+        val covered = shoppingLines(third, credited).single()
+        assertEquals("0.334", covered.atHome?.quantity)
+        assertEquals("0", covered.toBuy.quantity)
+        // A credit of 0.334 would leave 0.333.
+        assertEquals("0.334", shoppingLines(ingredientTotals(listOf(batch(1, 1, 2)), recipes), credited).single().toBuy.quantity)
+    }
+
+    @Test
+    fun `a count and a weight of the same ingredient have separate entries`() {
+        val recipe = ShoppingRecipe(1, listOf(ingredient(1, "Onion", "3"), ingredient(1, "Onion", "200", IngredientUnit.G)))
+        val atHome = mapOf(IngredientKey(1, MeasurementFamily.COUNT) to AtHomeEntry(entry("2", IngredientUnit.COUNT), 4))
+        val lines = shoppingLines(ingredientTotals(listOf(batch(1, 1, 1)), mapOf(1L to recipe)), atHome)
+        assertEquals(listOf(Amount("1", IngredientUnit.COUNT), Amount("200", IngredientUnit.G)), lines.map { it.toBuy })
+        assertEquals(listOf(4L, 0L), lines.map { it.version })
+    }
+
+    @Test
+    fun `an entry shows every decimal that the parent typed`() {
+        for ((typed, unit) in listOf("0.123456" to IngredientUnit.KG, "0.000001" to IngredientUnit.G, "0" to IngredientUnit.G,
+            "1500" to IngredientUnit.G)) {
+            assertEquals(Amount(typed, unit), line("800", IngredientUnit.G, entry(typed, unit)).atHome)
+        }
+        assertEquals("0.5", line("800", IngredientUnit.G, entry("0.500", IngredientUnit.KG)).atHome?.quantity)
+    }
+
+    @Test
+    fun `a quantity at home must be a plain decimal in a unit of the line`() {
+        for (quantity in listOf("-1", "", "abc", "1,5", ".5", "1e3", "0.1234567", "1234567890")) {
+            assertEquals(HttpStatusCode.BadRequest, assertFailsWith<ApiError>(quantity) { entry(quantity, IngredientUnit.G) }.status)
+        }
+        val volume = assertFailsWith<ApiError> { atHomeQuantity(Amount("1", IngredientUnit.L), MeasurementFamily.MASS) }
+        assertEquals(HttpStatusCode.BadRequest, volume.status)
     }
 }

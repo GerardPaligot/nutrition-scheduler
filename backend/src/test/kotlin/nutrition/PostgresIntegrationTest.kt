@@ -298,8 +298,9 @@ class PostgresIntegrationTest {
             assertEquals(HttpStatusCode.OK, list.status)
             val expected = list.jsonObject()
             val line = expected.getValue("ingredients").jsonArray.single().jsonObject
-            assertEquals("466.667", line.getValue("quantity").jsonPrimitive.content)
-            assertEquals("G", line.getValue("unit").jsonPrimitive.content)
+            assertEquals(amount("466.667", "G"), line.getValue("required"))
+            assertEquals(amount("466.667", "G"), line.getValue("toBuy"))
+            assertEquals(JsonNull, line.getValue("atHome"))
             assertEquals("MASS", line.getValue("family").jsonPrimitive.content)
             assertTrue(line.getValue("ingredientId").jsonPrimitive.long > 0)
             val (partner, _) = pair(database, "Main household")
@@ -352,6 +353,181 @@ class PostgresIntegrationTest {
             assertEquals(HttpStatusCode.Unauthorized, devices(manager).status)
         }
     }
+
+    @Test
+    fun `quantities at home belong to one household and range and follow the plan`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val (cookie, csrf) = pair(database, "Main household")
+            val (partner, partnerCsrf) = pair(database, "Main household")
+            val (foreign, foreignCsrf) = pair(database, "Other household")
+            val batch = planShopping(cookie, csrf, "2030-01-21")
+            val week = ShoppingWeek("2030-01-21", "2030-01-27")
+
+            suspend fun changeBatch(version: Int, cookDate: String, portions: Int) = assertEquals(HttpStatusCode.OK,
+                client.put("/api/batches/$batch") {
+                    writeHeaders(origin, cookie, csrf)
+                    setBody("""{"cookDate":"$cookDate","fixedYield":$portions,"version":$version}""")
+                }.status)
+
+            val pasta = shoppingLines(cookie, week).getValue("Pasta MASS")
+            assertEquals(0, pasta.getValue("version").jsonPrimitive.int)
+            val saved = saveAtHome(cookie, csrf, week, pasta, amount("0.3", "KG"))
+            assertEquals(HttpStatusCode.OK, saved.status)
+            val expected = JsonObject(pasta + mapOf("atHome" to amount("0.3", "KG"), "toBuy" to amount("500", "G"), "version" to JsonPrimitive(1)))
+            assertEquals(expected, saved.jsonObject())
+            assertEquals(expected, shoppingLines(partner, week).getValue("Pasta MASS"))
+            assertEquals(JsonNull, shoppingLines(cookie, week).getValue("Onion COUNT").getValue("atHome"))
+            assertEquals(JsonNull, shoppingLines(cookie, week.copy(end = "2030-01-28")).getValue("Pasta MASS").getValue("atHome"))
+
+            // The other household plans the same recipe, but has its own ingredients.
+            planShopping(foreign, foreignCsrf, "2030-01-21")
+            assertEquals(JsonNull, shoppingLines(foreign, week).getValue("Pasta MASS").getValue("atHome"))
+            assertEquals(HttpStatusCode.NotFound, saveAtHome(foreign, foreignCsrf, week, expected, amount("1", "G")).status)
+            assertEquals(HttpStatusCode.NotFound, haveEnough(foreign, foreignCsrf, week, expected).status)
+            assertEquals(HttpStatusCode.Forbidden, saveAtHome(cookie, "wrong", week, expected, null).status)
+            assertEquals(HttpStatusCode.Forbidden, saveAtHome(cookie, csrf, week, expected, null, "https://other.example").status)
+            assertEquals(HttpStatusCode.Forbidden, haveEnough(cookie, "wrong", week, expected).status)
+
+            for (atHome in listOf(amount("-1", "G"), amount("many", "G"), amount("1", "L"), amount("1", "COUNT"), amount("1", "POUND"))) {
+                assertEquals(HttpStatusCode.BadRequest, saveAtHome(cookie, csrf, week, expected, atHome).status, "$atHome")
+            }
+            val missingKey = client.put("/api/shopping/at-home") {
+                writeHeaders(origin, cookie, csrf)
+                setBody(JsonObject(lineRequest(week, expected)).toString())
+            }
+            assertEquals(HttpStatusCode.BadRequest, missingKey.status)
+            assertEquals(HttpStatusCode.BadRequest, saveAtHome(cookie, csrf, ShoppingWeek(week.end, week.start), expected, null).status)
+            assertEquals(expected, shoppingLines(cookie, week).getValue("Pasta MASS"))
+
+            changeBatch(1, "2030-01-21", 15)
+            val grown = shoppingLines(cookie, week).getValue("Pasta MASS")
+            assertEquals(amount("1", "KG"), grown.getValue("required"))
+            assertEquals(amount("700", "G"), grown.getValue("toBuy"))
+            changeBatch(2, "2030-02-04", 15)
+            assertTrue(shoppingLines(cookie, week).isEmpty())
+            assertEquals(HttpStatusCode.NotFound, saveAtHome(cookie, csrf, week, grown, null).status)
+            changeBatch(3, "2030-01-21", 15)
+            assertEquals(grown, shoppingLines(cookie, week).getValue("Pasta MASS"))
+
+            // The partner still sees the quantity from before the plan changed.
+            val creditedUnseen = haveEnough(partner, partnerCsrf, week, expected)
+            assertEquals(HttpStatusCode.Conflict, creditedUnseen.status)
+            assertEquals(grown, shoppingLines(cookie, week).getValue("Pasta MASS"))
+            val credited = haveEnough(cookie, csrf, week, grown)
+            assertEquals(HttpStatusCode.OK, credited.status)
+            assertEquals(amount("1", "KG"), credited.jsonObject().getValue("atHome"))
+            assertEquals(amount("0", "G"), credited.jsonObject().getValue("toBuy"))
+            changeBatch(4, "2030-01-21", 18)
+            assertEquals(amount("200", "G"), shoppingLines(cookie, week).getValue("Pasta MASS").getValue("toBuy"))
+        }
+    }
+
+    @Test
+    fun `a stale quantity at home never replaces a newer one`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val (cookie, csrf) = pair(database, "Main household")
+            val (partner, partnerCsrf) = pair(database, "Main household")
+            planShopping(cookie, csrf, "2030-01-21")
+            val week = ShoppingWeek("2030-01-21", "2030-01-27")
+            val unsaved = shoppingLines(cookie, week).getValue("Pasta MASS")
+
+            val first = saveAtHome(cookie, csrf, week, unsaved, amount("300", "G")).jsonObject()
+            assertEquals(HttpStatusCode.Conflict, saveAtHome(partner, partnerCsrf, week, unsaved, amount("100", "G")).status)
+            val cleared = saveAtHome(cookie, csrf, week, first, null).jsonObject()
+            assertEquals(JsonNull, cleared.getValue("atHome"))
+            assertEquals(amount("800", "G"), cleared.getValue("toBuy"))
+            assertEquals(HttpStatusCode.Conflict, saveAtHome(partner, partnerCsrf, week, unsaved, amount("100", "G")).status)
+            val again = saveAtHome(cookie, csrf, week, cleared, amount("0", "G")).jsonObject()
+            assertEquals(3, again.getValue("version").jsonPrimitive.int)
+            assertEquals(HttpStatusCode.Conflict, saveAtHome(partner, partnerCsrf, week, first, amount("100", "G")).status)
+            assertEquals(HttpStatusCode.Conflict, haveEnough(partner, partnerCsrf, week, first).status)
+            assertEquals(again, shoppingLines(partner, week).getValue("Pasta MASS"))
+
+            // Each range is a new list, so the first saves also race to create it.
+            for (day in 21..30) {
+                val list = ShoppingWeek("2030-01-21", "2030-01-$day")
+                if (list == week) continue
+                val lines = shoppingLines(cookie, list)
+                val created = coroutineScope {
+                    listOf(
+                        async { saveAtHome(cookie, csrf, list, lines.getValue("Pasta MASS"), amount("300", "G")) },
+                        async { saveAtHome(partner, partnerCsrf, list, lines.getValue("Onion COUNT"), amount("1", "COUNT")) },
+                    ).awaitAll()
+                }
+                assertEquals(listOf(HttpStatusCode.OK, HttpStatusCode.OK), created.map { it.status })
+
+                val onionWeight = lines.getValue("Onion MASS")
+                for (line in listOf(onionWeight, created.first().jsonObject())) {
+                    val raced = coroutineScope {
+                        listOf(cookie to csrf, partner to partnerCsrf).mapIndexed { index, (account, token) ->
+                            async { saveAtHome(account, token, list, line, amount("${index + 1}", "G")) }
+                        }.awaitAll()
+                    }
+                    assertEquals(listOf(HttpStatusCode.OK, HttpStatusCode.Conflict), raced.map { it.status }.sortedBy { it.value })
+                    val winner = raced.single { it.status == HttpStatusCode.OK }.jsonObject()
+                    assertTrue(winner in shoppingLines(cookie, list).values)
+                }
+            }
+
+            val newList = ShoppingWeek("2030-01-20", "2030-01-21")
+            val firstSaves = coroutineScope {
+                listOf(cookie to csrf, partner to partnerCsrf).map { (account, token) ->
+                    async { haveEnough(account, token, newList, unsaved) }
+                }.awaitAll()
+            }
+            assertEquals(listOf(HttpStatusCode.OK, HttpStatusCode.Conflict), firstSaves.map { it.status }.sortedBy { it.value })
+        }
+    }
+
+    private data class ShoppingWeek(val start: String, val end: String)
+
+    private fun amount(quantity: String, unit: String) = buildJsonObject {
+        put("quantity", quantity)
+        put("unit", unit)
+    }
+
+    /** Plans twelve portions that need 800 g of pasta, and onions both by count and by weight. Returns the batch ID. */
+    private suspend fun ApplicationTestBuilder.planShopping(cookie: String, csrf: String, date: String): Long {
+        suspend fun create(path: String, body: String): JsonObject {
+            val response = client.post(path) {
+                writeHeaders(origin, cookie, csrf)
+                setBody(body)
+            }
+            assertEquals(HttpStatusCode.Created, response.status)
+            return response.jsonObject()
+        }
+        val recipe = create("/api/recipes", """{"name":"Bolognese","basePortions":12,"ingredients":[
+            {"name":"Pasta","quantity":"800","unit":"G"},{"name":"Onion","quantity":"3"},{"name":"Onion","quantity":"200","unit":"G"}]}""")
+        val diner = create("/api/members", """{"name":"Lou","role":"CHILD"}""")
+        return create("/api/planner/meals", """{"date":"$date","slot":"DINNER","recipeId":${recipe["id"]},"dinerIds":[${diner["id"]}],
+            "portionOverride":12,"newCookDate":"$date"}""").getValue("batchId").jsonPrimitive.long
+    }
+
+    /** The lines of a list by ingredient name and family. */
+    private suspend fun ApplicationTestBuilder.shoppingLines(cookie: String, week: ShoppingWeek): Map<String, JsonObject> {
+        val response = client.get("/api/shopping?start=${week.start}&end=${week.end}") { header(HttpHeaders.Cookie, cookie) }
+        assertEquals(HttpStatusCode.OK, response.status)
+        return response.jsonObject().getValue("ingredients").jsonArray.map { it.jsonObject }
+            .associateBy { "${it.getValue("name").jsonPrimitive.content} ${it.getValue("family").jsonPrimitive.content}" }
+    }
+
+    private fun lineRequest(week: ShoppingWeek, line: JsonObject): Map<String, JsonElement> =
+        mapOf("start" to JsonPrimitive(week.start), "end" to JsonPrimitive(week.end)) +
+            line.filterKeys { it in setOf("ingredientId", "family", "version") }
+
+    private suspend fun ApplicationTestBuilder.saveAtHome(cookie: String, csrf: String, week: ShoppingWeek, line: JsonObject,
+        atHome: JsonObject?, from: String = origin) = client.put("/api/shopping/at-home") {
+        writeHeaders(from, cookie, csrf)
+        setBody(JsonObject(lineRequest(week, line) + ("atHome" to (atHome ?: JsonNull))).toString())
+    }
+
+    private suspend fun ApplicationTestBuilder.haveEnough(cookie: String, csrf: String, week: ShoppingWeek, line: JsonObject) =
+        client.post("/api/shopping/have-enough") {
+            writeHeaders(origin, cookie, csrf)
+            setBody(JsonObject(lineRequest(week, line) + ("required" to line.getValue("required"))).toString())
+        }
 
     private suspend fun ApplicationTestBuilder.usePairingKey(key: String, cookie: String? = null) = client.post("/api/pair") {
         header(HttpHeaders.Origin, origin)

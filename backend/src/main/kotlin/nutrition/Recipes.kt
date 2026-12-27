@@ -11,7 +11,7 @@ import org.jetbrains.exposed.v1.jdbc.*
 import java.math.BigDecimal
 import java.text.Normalizer
 
-private object Ingredients : Table("ingredients") {
+internal object Ingredients : Table("ingredients") {
     val id = long("id").autoIncrement()
     val householdId = reference("household_id", Households.id)
     val name = varchar("name", 120)
@@ -110,7 +110,7 @@ private data class RecipeDetail(
     val version: Long,
 )
 
-private val quantityPattern = Regex("""[0-9]{1,9}(\.[0-9]{1,6})?""")
+internal val quantityPattern = Regex("""[0-9]{1,9}(\.[0-9]{1,6})?""")
 
 private fun quantityFor(value: String, name: String): BigDecimal {
     if (!quantityPattern.matches(value)) {
