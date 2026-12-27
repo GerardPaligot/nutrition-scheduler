@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react';
 
 export type Route =
   | { screen: 'planner'; week?: string }
-  | { screen: 'cooking'; week?: string; batch?: string }
+  | { screen: 'cooking'; week?: string; batch?: string; markCooked?: boolean }
+  | { screen: 'cook'; id: string }
   | { screen: 'shopping'; path: string }
   | { screen: 'recipes' }
   | { screen: 'recipe'; id: string }
@@ -13,9 +14,13 @@ export type Route =
 
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, '') || 'recipes';
-  const [section, first, second] = path.split('/');
+  const [section, first, second, third] = path.split('/');
   if (section === 'planner') return { screen: 'planner', week: first || undefined };
-  if (section === 'cooking') return { screen: 'cooking', week: first || undefined, batch: second || undefined };
+  if (section === 'cooking') {
+    return { screen: 'cooking', week: first || undefined, batch: second || undefined, markCooked: third === 'mark-cooked' || undefined };
+  }
+  const cook = path.match(/^cook\/([1-9][0-9]*)$/);
+  if (cook) return { screen: 'cook', id: cook[1] };
   if (section === 'shopping') return { screen: 'shopping', path };
   if (path === 'household') return { screen: 'household' };
   if (path === 'recipes') return { screen: 'recipes' };

@@ -4,6 +4,7 @@ import {
 import { createContext, useContext } from 'react';
 import { api, ApiError, type HouseholdMember, type PairedDevice, type Session } from './scripts/api';
 import type { Batch, CookingWeek } from './scripts/batch-model';
+import type { CookingGuide } from './scripts/cooking-model';
 import { mondayOf, type PlannedWeek } from './scripts/planner-model';
 import type { Recipe, RecipeSummary } from './scripts/recipe-model';
 import { shoppingEndpoint, type ShoppingList } from './scripts/shopping-model';
@@ -35,6 +36,10 @@ export const queries = {
   }),
   batch: (id: string) => queryOptions({
     queryKey: ['batch', id], queryFn: () => api<Batch>(`/batches/${encodeURIComponent(id)}`), gcTime: 0,
+  }),
+  // Back from the form that marks the batch cooked must not show the guide again before the server answers.
+  cookingGuide: (id: string) => queryOptions({
+    queryKey: ['cooking-guide', id], queryFn: () => api<CookingGuide>(`/batches/${id}/cooking`), gcTime: 0,
   }),
   batches: queryOptions({ queryKey: ['batches'], queryFn: () => api<Batch[]>('/batches/options') }),
   shopping: (path: string) => queryOptions({

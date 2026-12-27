@@ -4,6 +4,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useSession } from './data';
 import { parseRoute, redirect, useHash, type Route } from './route';
+import { CookBatch } from './screens/CookBatch';
 import { Cooking } from './screens/Cooking';
 import { Household } from './screens/Household';
 import { Planner } from './screens/Planner';
@@ -20,7 +21,7 @@ const groups: { label: string; destinations: Destination[] }[] = [
     label: 'This week',
     destinations: [
       { path: 'planner', label: 'Planner', icon: CalendarDays, screens: ['planner'] },
-      { path: 'cooking', label: 'Cooking', icon: ChefHat, screens: ['cooking'] },
+      { path: 'cooking', label: 'Cooking', icon: ChefHat, screens: ['cooking', 'cook'] },
       { path: 'shopping', label: 'Shopping', icon: ShoppingBasket, screens: ['shopping'] },
     ],
   },
@@ -82,7 +83,8 @@ export function Shell() {
 function Screen({ route }: { route: Route }) {
   switch (route.screen) {
     case 'planner': return <Planner week={route.week} />;
-    case 'cooking': return <Cooking week={route.week} batch={route.batch} />;
+    case 'cooking': return <Cooking week={route.week} batch={route.batch} markCooked={route.markCooked} />;
+    case 'cook': return <CookBatch key={route.id} id={route.id} />;
     case 'shopping': return <Shopping path={route.path} />;
     case 'recipes': return <RecipeLibrary />;
     case 'recipe': return <RecipeDetail key={route.id} id={route.id} />;
