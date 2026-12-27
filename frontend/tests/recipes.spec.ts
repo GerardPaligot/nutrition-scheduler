@@ -1,5 +1,7 @@
 import { devices, expect, test, type Page } from '@playwright/test';
-import { pairDevice } from './fixtures';
+import { chooseOption, pairDevice } from './fixtures';
+
+const unitLabels = { COUNT: 'Count', G: 'g' } as const;
 
 const bolognese = [
   ['Pasta', '800', 'G'],
@@ -13,7 +15,7 @@ const bolognese = [
   ['Pepper', '8', 'G'],
 ] as const;
 
-async function addRecipe(page: Page, name: string, lines: readonly (readonly [string, string, string])[]) {
+async function addRecipe(page: Page, name: string, lines: readonly (readonly [string, string, keyof typeof unitLabels])[]) {
   await page.getByRole('link', { name: 'Add recipe' }).click();
   await page.getByLabel('Recipe name').fill(name);
   await page.getByLabel('Base portions').fill('12');
@@ -21,7 +23,7 @@ async function addRecipe(page: Page, name: string, lines: readonly (readonly [st
     if (index > 0) await page.getByRole('button', { name: 'Add ingredient', exact: true }).click();
     await page.getByLabel('Ingredient', { exact: true }).nth(index).fill(ingredient);
     await page.getByLabel('Quantity', { exact: true }).nth(index).fill(quantity);
-    await page.getByRole('combobox', { name: 'Unit', exact: true }).nth(index).selectOption(unit);
+    await chooseOption(page.getByRole('combobox', { name: 'Unit', exact: true }).nth(index), unitLabels[unit]);
   }
 }
 

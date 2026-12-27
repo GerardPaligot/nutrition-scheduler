@@ -21,6 +21,23 @@ If you lose access to the managing browser, print a new link with `docker compos
 
 The local example binds the web entry point to loopback. Set `HOUSEHOLD_TIMEZONE` in `.env` if your planner should use a timezone other than Europe/Paris. Set `APP_BIND_ADDRESS` and `APP_ORIGIN` to match the address you intend to test from a second device. Use the exact public HTTPS origin for VPS hosting so the app issues secure cookies. PostgreSQL data lives in the Compose volume.
 
+### Change the interface with live updates
+
+The Compose frontend serves a built copy of the interface. To see each change as you save it, run the Vite development server instead. You need Node 24 or later.
+
+1. Set `APP_ORIGIN=http://localhost:5173` in `.env`. The backend rejects writes from any other origin.
+2. Start the application with `docker compose up --build -d`.
+3. Start the development server. It sends `/api` requests to the address in `DEV_API_URL`.
+
+   ```sh
+   npm --prefix frontend ci
+   DEV_API_URL=http://localhost:8080 npm --prefix frontend run dev
+   ```
+
+4. Open [http://localhost:5173](http://localhost:5173).
+
+Before you use port 8080 in the browser again, set `APP_ORIGIN` back to its earlier value and run `docker compose up -d`.
+
 ## Production configuration
 
 `vps-app` releases one Git commit of this repository. `vps-app.json` lists the files to send, the Compose files, and the volume to back up. `compose.prod.yaml` changes `compose.yaml` for production. It publishes no port, and a private reverse proxy reaches the frontend through an internal ingress network.

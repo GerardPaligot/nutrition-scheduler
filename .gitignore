@@ -4,7 +4,6 @@
 .kotlin/
 build/
 node_modules/
-.astro/
 dist/
 playwright-report/
 test-results/

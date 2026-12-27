@@ -28,7 +28,6 @@ export function cookingRoute(date: string, id?: number) {
 export function batchChoices(batches: Batch[], recipeId: number, currentBatchId?: number | null) {
   return batches.filter((batch) => (batch.recipeId !== null && batch.recipeId === recipeId) ||
     (batch.cookedYield !== null && (batch.portions.unassigned > 0 || batch.id === currentBatchId)));
-
 }
 
 export function portionLabel(count: number) {
@@ -37,4 +36,13 @@ export function portionLabel(count: number) {
 
 export function batchWarning(batch: Batch) {
   return batch.portions.shortage > 0 ? `Short by ${portionLabel(batch.portions.shortage)}` : '';
+}
+
+/** What needs attention on a planned meal. The week does not say whether a batch is short, so join it by batch. */
+export function mealWarnings(meal: MealAssignment, batches: Batch[]) {
+  const batch = batches.find((candidate) => candidate.id === meal.batchId);
+  return [
+    meal.beforeCookDate ? 'Meal is before the cook date' : '',
+    batch ? batchWarning(batch) : '',
+  ].filter(Boolean);
 }
