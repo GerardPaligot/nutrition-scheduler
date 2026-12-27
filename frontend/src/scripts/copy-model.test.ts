@@ -8,22 +8,21 @@ const meal: CopyableMeal = {
 };
 const single = { ...meal, id: 2, version: 1, date: '2031-06-15', slot: 'LUNCH', recipeName: 'Salad', batch: null } as const;
 const impossible = { ...meal, id: 3, recipeId: null, recipeName: 'Old stew' };
-const preview: CopyPreview = { from: '2031-06-02', to: '2031-06-09', meals: [single, meal, impossible] };
-
 const planned: MealAssignment = {
   id: 20, date: '2031-06-09', slot: 'DINNER', recipeId: 9, batchId: null, cookDate: null, beforeCookDate: false,
   recipeName: 'Pasta', diners: [], portionOverride: null, portions: 1, version: 1,
 };
+const preview: CopyPreview = {
+  from: '2031-06-02', to: '2031-06-09', meals: [single, meal, impossible],
+  planned: [planned, { ...planned, id: 21, recipeName: 'Rice' }, { ...planned, id: 22, slot: 'LUNCH' }, { ...planned, id: 23, date: '2031-06-15' }],
+};
 
 test('meals appear by day and slot, beside the meals that the same slot already has', () => {
-  const slots = copySlots(preview, [
-    planned, { ...planned, id: 21, recipeName: 'Rice' }, { ...planned, id: 22, slot: 'LUNCH' }, { ...planned, id: 23, date: '2031-06-15' },
-  ]);
-  expect(slots).toEqual([
+  expect(copySlots(preview)).toEqual([
     { label: 'Monday, Jun 9 · Dinner', meals: [meal, impossible], planned: ['Pasta', 'Rice'] },
     { label: 'Sunday, Jun 15 · Lunch', meals: [single], planned: [] },
   ]);
-  expect(copySlots({ ...preview, meals: [] }, [planned])).toEqual([]);
+  expect(copySlots({ ...preview, meals: [] })).toEqual([]);
 });
 
 test('the request has the versions of the preview, without the meals that are left out or impossible to copy', () => {

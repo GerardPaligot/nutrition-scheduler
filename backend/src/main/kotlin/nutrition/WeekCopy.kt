@@ -30,7 +30,13 @@ private data class CopyableMeal(
 private data class CopyableBatch(val id: Long, val version: Long, val cookDate: String, val fixedYield: Int?)
 
 @Serializable
-private data class WeekCopyPreview(val from: String, val to: String, val meals: List<CopyableMeal>)
+private data class WeekCopyPreview(
+    val from: String,
+    val to: String,
+    val meals: List<CopyableMeal>,
+    /** The meals that the target week already has. */
+    val planned: List<MealAssignment>,
+)
 
 @Serializable
 private data class SelectedMeal(val id: Long, val version: Long, val batchVersion: Long? = null)
@@ -103,11 +109,12 @@ internal fun Route.weekCopyRoutes(database: Database, web: WebAccess, calendar: 
     get("/planner/copy") {
         val access = call.requireHousehold(database, web)
         val weeks = copyWeeks(call.request.queryParameters["from"], call.request.queryParameters["to"], calendar)
-        val meals = database.query {
+        val preview = database.query {
             exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            copyableMeals(access.householdId, weeks)
+            WeekCopyPreview(weeks.from.toString(), weeks.to.toString(), copyableMeals(access.householdId, weeks),
+                plannedMeals(access.householdId, weeks.to))
         }
-        call.respond(WeekCopyPreview(weeks.from.toString(), weeks.to.toString(), meals))
+        call.respond(preview)
     }
 
     post("/planner/copy") {

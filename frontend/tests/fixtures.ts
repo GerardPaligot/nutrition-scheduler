@@ -29,6 +29,20 @@ export async function pairDevice(page: Page) {
   await pairWith(page, await pairingKey());
 }
 
+/** Writes through the API as a paired page. Put `tag` in names, because all the tests share one household. */
+export async function apiSession(page: Page, origin: string) {
+  await expect(page.getByRole('heading', { name: household })).toBeVisible();
+  const { csrfToken } = await (await page.request.get('/api/session')).json();
+  const headers = { Origin: origin, 'X-CSRF-Token': csrfToken };
+  const tag = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+  async function write(method: 'POST' | 'PUT' | 'DELETE', path: string, data?: object) {
+    const response = await page.request.fetch(`/api${path}`, { method, headers, data });
+    expect(response.ok(), path).toBe(true);
+    return response.status() === 204 ? undefined : response.json();
+  }
+  return { write, tag };
+}
+
 export async function managerPage(browser: Browser) {
   const context = await browser.newContext({ baseURL: origin });
   await context.addCookies([{ name: 'nutrition_device', value: managerToken, domain: new URL(origin).hostname, path: '/api' }]);

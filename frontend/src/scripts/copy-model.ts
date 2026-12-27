@@ -15,10 +15,11 @@ export interface CopyableMeal {
   batch: { id: number; version: number; cookDate: string; fixedYield: number | null } | null;
 }
 
-export interface CopyPreview { from: string; to: string; meals: CopyableMeal[] }
+/** `planned` holds the meals that the target week has when the preview loads. The planner on screen can be older. */
+export interface CopyPreview { from: string; to: string; meals: CopyableMeal[]; planned: MealAssignment[] }
 
 /** The slots of the target week that would receive a meal, in order, with the names of the meals that they already have. */
-export function copySlots({ to, meals }: CopyPreview, planned: MealAssignment[]) {
+export function copySlots({ to, meals, planned }: CopyPreview) {
   return weekDates(to).flatMap((date) => mealSlots.map(([slot, title]) => {
     const here = (meal: { date: string; slot: MealSlot }) => meal.date === date && meal.slot === slot;
     return {

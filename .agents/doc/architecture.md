@@ -129,7 +129,7 @@ The backend reports a shortage when meals use more portions than the batch yield
 
 ## Copy of an earlier week
 
-`GET /api/planner/copy?from=…&to=…` returns the meals of the week `from` with their dates in the week `to`. `POST /api/planner/copy` saves the selected ones and returns the target week.
+`GET /api/planner/copy?from=…&to=…` returns the meals of the week `from` with their dates in the week `to`, and the meals that the week `to` already has. `POST /api/planner/copy` saves the selected ones and returns the target week.
 
 - **One set of rules.** `copyableMeals` in [`WeekCopy.kt`](../../backend/src/main/kotlin/nutrition/WeekCopy.kt) builds the list for both requests. It moves the dates and finds the recipe of each meal. For a cooked batch without a `source_recipe_id`, it takes the newest recipe with exactly the same name. A meal without a recipe has a null `recipeId` in the preview.
 - **Same meals as the preview.** The client sends the version of each selected meal and of its batch. The backend returns 409 and saves nothing if one of them changed, left the week, or lost its recipe.

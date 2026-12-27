@@ -573,6 +573,7 @@ class PostgresIntegrationTest {
                 "batch":{"id":$batch,"version":${sourceBatch["version"]},"cookDate":"2020-06-14","fixedYield":null}}"""), first)
             assertEquals(listOf("2020-06-15", "2020-06-17", "2020-06-18", "2020-06-21"), preview.objects("meals").map { it.text("date") })
             assertEquals(JsonNull, preview.objects("meals").last()["batch"])
+            assertEquals(listOf(existing), preview.objects("planned"))
 
             val saved = device.copy(preview, preview.objects("meals").filter { it["id"] != leftOut["id"] })
             assertEquals(HttpStatusCode.Created, saved.status)
@@ -733,6 +734,7 @@ class PostgresIntegrationTest {
             assertNothingSaved()
             assertEquals(HttpStatusCode.Created, device.copy(device.preview("2020-06-01", "2020-06-08")).status)
             assertEquals(2, device.week("2020-06-08").size)
+            assertTrue(foreign.preview("2020-06-01", "2020-06-08").objects("planned").isEmpty())
         }
     }
 

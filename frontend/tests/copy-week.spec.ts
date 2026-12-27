@@ -1,16 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { household, pairDevice } from './fixtures';
+import { apiSession, pairDevice } from './fixtures';
 
 async function seed(page: Page, origin: string) {
-  await expect(page.getByRole('heading', { name: household })).toBeVisible();
-  const { csrfToken } = await (await page.request.get('/api/session')).json();
-  const headers = { Origin: origin, 'X-CSRF-Token': csrfToken };
-  const tag = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
-  async function write(method: 'POST' | 'PUT', path: string, data: object) {
-    const response = await page.request.fetch(`/api${path}`, { method, headers, data });
-    expect(response.ok(), path).toBe(true);
-    return response.json();
-  }
+  const { write, tag } = await apiSession(page, origin);
   const member = await write('POST', '/members', { name: `Copy diner ${tag}`, role: 'ADULT' });
   return {
     write, tag, member,
@@ -142,6 +134,45 @@ test('a meal that another device changed stops the copy until the meals are load
   await expect(page.getByText('2 meals copied.')).toBeVisible();
   await expect(plannedMeal(page, 'Monday, Jun 9', 'Dinner', stew.name)).toContainText('5 portions');
   expect(await weekMeals(page, '2031-06-09')).toHaveLength(2);
+});
+
+test('the dialog shows a target meal that another device just added, and a double click copies the week once', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { recipe, meal } = await seed(page, baseURL!);
+  const [stew, salad, curry] = [await recipe('Single stew', 'Beans'), await recipe('Late salad', 'Radishes'), await recipe('Later curry', 'Peppers')];
+  await meal('2031-07-07', 'DINNER', { recipeId: stew.id, newCookDate: '2031-07-07' });
+  await page.goto('/#planner/2031-07-14');
+  await expect(page.getByRole('heading', { name: 'Monday, Jul 14' })).toBeVisible();
+  await meal('2031-07-14', 'DINNER', { recipeId: salad.id });
+  await openButton(page).click();
+  const dialog = copyDialog(page);
+  const monday = dialog.getByRole('region', { name: 'Monday, Jul 14 · Dinner' });
+  await expect(monday).toContainText(`Already planned: ${salad.name}`);
+  await page.keyboard.press('Escape');
+  await meal('2031-07-14', 'DINNER', { recipeId: curry.id });
+  await openButton(page).click();
+  await expect(monday).toContainText(`Already planned: ${salad.name}, ${curry.name}`);
+
+  let copies = 0;
+  page.on('request', (request) => { if (request.method() === 'POST' && request.url().endsWith('/planner/copy')) copies += 1; });
+  const button = dialog.getByRole('button', { name: 'Copy 1 meal' });
+  await expect(button).toBeEnabled();
+  // The second click lands while the dialog fades out.
+  await button.evaluate((element: HTMLButtonElement) => {
+    const popup = element.closest('[role=dialog]')!;
+    new MutationObserver((_, observer) => {
+      if (!popup.hasAttribute('data-ending-style')) return;
+      observer.disconnect();
+      document.body.dataset.clickedAgain = 'true';
+      element.click();
+    }).observe(popup, { attributes: true });
+  });
+  await button.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('body')).toHaveAttribute('data-clicked-again', 'true');
+  await page.waitForLoadState('networkidle');
+  expect(copies).toBe(1);
+  expect(await weekMeals(page, '2031-07-14')).toHaveLength(3);
 });
 
 test('the dialog fits a phone, explains an impossible meal, and stays locked until its request ends', async ({ browser, baseURL }) => {

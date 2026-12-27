@@ -14,7 +14,7 @@ This milestone implements step 3 of the [project scope](PROJECT_SCOPE.md). Both 
 
 - **Proposed rule.** The cook date can pass while a batch is still planned. Use **Mark cooked** to record the actual cook date and yield. Prefill the yield with the planned amount and let the parent correct it. Once cooked, the batch uses that recorded yield when calculating how many portions are unassigned.
 - Planned batches use the current recipe. When marked cooked, save a snapshot of the recipe name, base yield, ingredient quantities and units, and planned portion count. Preserve the planned portion count as the basis for those ingredient quantities even if the actual yield differs.
-- A cooked batch has no live link to the recipe library. Its linked meals display the snapshot's dish name, and parents can schedule more servings from that batch without selecting a library recipe. Its unassigned count tracks allocations in the planner.
+- A cooked batch keeps the ID of its source recipe, but only so that [copying a week](PROJECT_SCOPE.md#copy-an-earlier-week) can plan that recipe again. Later edits to the recipe never change the cooked batch. Its linked meals display the snapshot's dish name, and parents can schedule more servings from that batch without selecting a library recipe. Its unassigned count tracks allocations in the planner.
 
 ## Component changes
 

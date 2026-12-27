@@ -26,13 +26,13 @@ export function CopyWeekDialog({ open, opening, week, opener, onClose, onCopied 
 
   return (
     <Popup open={open} title="Copy an earlier week" pending={save.isPending} initialFocus={start} finalFocus={opener} onClose={close}>
-      <CopyForm key={opening} {...{ week, save, start }} onCancel={close} onDone={(count) => { onCopied(count); close(); }} />
+      <CopyForm key={opening} {...{ open, week, save, start }} onCancel={close} onDone={(count) => { onCopied(count); close(); }} />
     </Popup>
   );
 }
 
-function CopyForm({ week, save, start, onCancel, onDone }: {
-  week: PlannedWeek; save: ReturnType<typeof useSave>; start: RefObject<HTMLButtonElement | null>;
+function CopyForm({ open, week, save, start, onCancel, onDone }: {
+  open: boolean; week: PlannedWeek; save: ReturnType<typeof useSave>; start: RefObject<HTMLButtonElement | null>;
   onCancel(): void; onDone(count: number): void;
 }) {
   const latest = addDays(week.weekStart, -7);
@@ -42,8 +42,9 @@ function CopyForm({ week, save, start, onCancel, onDone }: {
   const request = preview.data && toCopyRequest(preview.data, leftOut);
   const count = request?.meals.length ?? 0;
   const pending = save.isPending;
+  // The form still takes clicks while the dialog fades out, and a second one would copy the week again.
   // A preview that is loading again can have old versions, which the server refuses.
-  const ready = count > 0 && !pending && !preview.isFetching;
+  const ready = open && count > 0 && !pending && !preview.isFetching;
 
   function move(days: number) {
     setFrom(addDays(from, days));
@@ -76,7 +77,7 @@ function CopyForm({ week, save, start, onCancel, onDone }: {
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-5">
         <Loaded query={preview}>
-          {(data) => data.meals.length === 0 ? <Empty>No meals were planned this week.</Empty> : copySlots(data, week.meals).map((slot) => (
+          {(data) => data.meals.length === 0 ? <Empty>No meals were planned this week.</Empty> : copySlots(data).map((slot) => (
             <section key={slot.label} aria-label={slot.label}>
               <h3 className="text-sm font-semibold">{slot.label}</h3>
               {slot.planned.length > 0 && <p className="text-sm text-muted wrap-anywhere">Already planned: {slot.planned.join(', ')}</p>}

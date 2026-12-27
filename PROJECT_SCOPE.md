@@ -25,7 +25,7 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - The meals already in the target week do not change. A copied meal is added beside a meal in the same slot, and the preview shows which slots already have a meal.
 - When several copied meals shared a batch, their copies share one new planned batch. Its cook date moves by the same number of days as the meals, and it keeps a fixed size. It supplies only the copied meals. A meal without a batch is copied without a batch.
 - A copied batch uses the current version of the recipe. The earlier week and its batches do not change.
-- A cooked batch records the recipe that it came from. A batch cooked before the application recorded this is matched to a recipe with the same name. If no recipe has that name, the preview says that the meal cannot be copied, and why.
+- A cooked batch records the recipe that it came from. A batch cooked before the application recorded this is matched to a recipe with the same name. If no recipe has that name, the preview says that the meal cannot be copied, and why. The fixed size of such a batch is unknown, so its copy follows the portions of the copied meals.
 - The copy saves every selected meal, or none.
 - Named week templates, automatic repetition, and copying a single day are not included.
 
