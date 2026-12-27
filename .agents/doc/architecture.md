@@ -12,6 +12,8 @@ This document describes how the application is built, so that you can decide whe
 | `backend` | Ktor on Netty serves the JSON API under `/api` and runs the database migrations. | Compose network only, port 8081. |
 | `db` | PostgreSQL 17 stores its data in the `postgres` volume. | Compose network only, port 5432. |
 
+The backend makes one kind of outgoing web request: it fetches the page of a recipe that a parent imports. See [Fetch web pages only with `PageFetcher`](#fetch-web-pages-only-with-pagefetcher).
+
 The browser loads the pages and calls the API on one origin. [`ops/nginx.conf`](../../ops/nginx.conf) listens on plain HTTP and has no TLS configuration.
 
 The Vite development server replaces nginx when you run `npm run dev`. It proxies `/api` to `DEV_API_URL`, or to `http://127.0.0.1:8081` by default, as set in [`frontend/vite.config.ts`](../../frontend/vite.config.ts). `APP_ORIGIN` must then match the origin of the development server, or the backend rejects writes.
@@ -46,6 +48,9 @@ The backend is one Kotlin package, with one file per feature. A feature file hol
 | [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt) | Households, paired devices, pairing keys, `provision`, and `manager-key`. It serves `/api/session`, `/api/pair`, and `/api/devices`, and defines helpers that the other files share: `requireHousehold`, `Database.query`, and `ApiError`. |
 | [`Members.kt`](../../backend/src/main/kotlin/nutrition/Members.kt) | Household members under `/api/members`. It also defines the shared helpers `requiredName`, `resourceId`, and `missing`. |
 | [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) | Recipes and the ingredient catalog under `/api/recipes` and `/api/ingredients`. It also builds the recipe snapshot of a cooked batch and loads recipes for the shopping list. |
+| [`RecipeImport.kt`](../../backend/src/main/kotlin/nutrition/RecipeImport.kt) | `/api/recipes/import`: finds the schema.org `Recipe` data in a page and returns a draft for the recipe editor. It saves nothing. |
+| [`IngredientLines.kt`](../../backend/src/main/kotlin/nutrition/IngredientLines.kt) | Splits a French or English ingredient line into a quantity, a unit, and a name. It has no database or HTTP code. |
+| [`PageFetcher.kt`](../../backend/src/main/kotlin/nutrition/PageFetcher.kt) | Fetches a public web page, with limits on addresses, time, size, and redirects. |
 | [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt) | Weekly meals, diners, and links from meals to batches under `/api/planner`. `PlannerCalendar` determines today's date and the start of a week. |
 | [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) | Cooking batches under `/api/batches`: portion totals, planned edits, row locks, and the change to cooked. |
 | [`Shopping.kt`](../../backend/src/main/kotlin/nutrition/Shopping.kt) | `/api/shopping`: the date range, and the batches and meals that the list uses. |
@@ -146,6 +151,21 @@ Deleting a meal or a batch also requires its version, as a query parameter. Ever
 
 Members have no version, so the last save wins. A recipe edit does not change the version of its planned batches.
 
+### Fetch web pages only with `PageFetcher`
+
+The backend runs beside private services, so a link must never make it call one of them. Use [`PageFetcher`](../../backend/src/main/kotlin/nutrition/PageFetcher.kt) for every request to an address that a user or a page supplies.
+
+- **Address.** The check is in the socket, at the moment it connects. It therefore covers names, IP addresses, and every redirect, and the address that it checks is the address that it uses. Only public addresses on ports 80 and 443 pass.
+- **Limits.** One request lasts at most 10 seconds, follows at most 5 redirects, and reads at most 5 MiB after decompression.
+- **Privacy.** The request sends no cookies and no household data.
+- **Errors.** Problems with the page return 422. Never forward the status of the website, because the frontend ends the session on a 401.
+
+No setting turns off the address check. The check cannot recognize the public address of the VPS itself. A service that listens there on port 80 or 443 is reachable in the same way as from the internet, or more easily if a firewall filters only outside traffic.
+
+### Mark an imported line instead of guessing
+
+`parseIngredientLine` in [`IngredientLines.kt`](../../backend/src/main/kotlin/nutrition/IngredientLines.kt) returns nothing when a line has more than one reading, such as a range, or a unit that recipes do not support, such as a tablespoon. The editor then shows the original text and leaves the quantity empty, so the recipe cannot be saved before a parent corrects the line. Centiliters and deciliters become milliliters, because that conversion is exact.
+
 ### Change the schema with a new migration
 
 Add a file to [`backend/src/main/resources/db/migration/`](../../backend/src/main/resources/db/migration/) with the next version number, named like `V6__cooking_batches.sql`. Never edit a migration that has been applied. Flyway validates the checksums of applied migrations when [`Main.kt`](../../backend/src/main/kotlin/nutrition/Main.kt) runs `migrate()`, and an edited file stops the backend from starting.
@@ -157,6 +177,7 @@ Update the matching Exposed table in the feature file. The application does not 
 Never convert an ingredient quantity to a floating-point number.
 
 - The API sends and receives quantities as decimal strings. [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) parses them to `BigDecimal`, and [`V4__recipes.sql`](../../backend/src/main/resources/db/migration/V4__recipes.sql) stores them as `DECIMAL(15,6)`.
+- The recipe import cuts a fraction without an exact decimal value to six decimal places, so 1/3 becomes `0.333333`. It never rounds up. Three thirds would then exceed 1, and the shopping list would round that total up to 1.001.
 - `ExactQuantity` in [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) scales and adds quantities as fractions of integers.
 - Only `ExactQuantity.display` rounds. It rounds up to three decimal places, after all batches are added.
 - [`recipe-model.ts`](../../frontend/src/scripts/recipe-model.ts) keeps quantities as strings and adds the unit label.

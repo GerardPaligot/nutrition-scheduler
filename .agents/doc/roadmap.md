@@ -27,6 +27,14 @@ Step 5 lets parents adjust the generated shopping list. It covers:
 
 The [shopping list rules](../../PROJECT_SCOPE.md#shopping-list) and the [milestone 4 boundary](../../MILESTONE_04.md#milestone-boundary) define the limits of this step.
 
+## Other delivered features
+
+These features are in the project scope but are not one of the five steps.
+
+| Feature | Status | Issue |
+| --- | --- | --- |
+| Import a recipe from a link | Delivered | [Issue 25](https://github.com/GerardPaligot/nutrition-scheduler/issues/25) |
+
 ## Deployment
 
 The application runs on the household's VPS. The [deployment guide](deployment.md) explains how to release, check, roll back, and restore it.

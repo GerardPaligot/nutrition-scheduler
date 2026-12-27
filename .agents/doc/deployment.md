@@ -78,6 +78,12 @@ After the containers start, complete these steps once, before you check the rele
 4. Save a recipe on one device, then reload the recipes on the other device. The recipe must appear.
 5. Open the planner, cooking, and shopping screens.
 
+After the first release that contains the recipe import, and after each change to the network of the VPS, check that the backend can reach the internet. The command must print `200`. If it fails, every import shows "The website could not be reached."
+
+```sh
+ssh "$target" "docker exec nutrition-prod-backend-1 curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}\n' https://example.com/"
+```
+
 After the first release and after each change to the route, also make these checks:
 
 - In the browser developer tools, check that the `nutrition_device` cookie is marked `Secure` and `HttpOnly`.

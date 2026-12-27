@@ -21,6 +21,8 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 ### Recipe library
 
 - Create and edit household recipes with a name, base portion yield, ingredient quantities and units, and ordered preparation instructions.
+- Import a recipe from a link. A parent pastes the address of a web page, and the recipe editor opens with the name, portions, ingredients, and steps that the page publishes as schema.org `Recipe` data in JSON-LD. Nothing is saved until the parent checks the recipe and saves it.
+- Split French and English ingredient lines into a quantity, a unit, and a name. Keep a line that cannot be converted, such as “2 tablespoons of oil” or “salt”, with its original text and mark it for correction. Leave the portions empty when the page does not state them clearly. Photos, videos, pages that need a sign-in, pages without recipe data, and extraction with an AI service are outside this feature.
 - Use a shared ingredient identity across recipes so the shopping list can combine quantities for the same ingredient.
 - Scale each quantity by `batch portions ÷ recipe base portions`. Keep fractional quantities, such as half an onion, when calculating and combining ingredients.
 - Support count-based ingredients such as carrots, zucchini, onions, and diced vegetables. A count requires only a number.
@@ -47,6 +49,7 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 | --- | --- |
 | User interface | Household setup, recipe editor, weekly lunch and dinner view, batch controls, and shopping list editing. |
 | Backend and access | Serve the frontend’s requests, enforce private household access, validate changes, and make saved updates available across devices. |
+| Recipe import | Fetch a public web page on request, refuse internal addresses, and read its recipe data. |
 | Planning logic | Resolve diners, manage meal assignments and batch links, and calculate allocated and available portions. |
 | Ingredient calculations | Scale recipe quantities, convert compatible units, aggregate batch requirements, and apply shopping list adjustments. |
 | Persistence | Store shared household members, ingredients, recipes, meal assignments, batches, and shopping lists with their adjustments on the server. Preserve historical batch data independently of the recipe library. |

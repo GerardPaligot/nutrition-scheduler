@@ -43,6 +43,8 @@ The `backend` and `frontend` jobs also run on each push to `main`. They save the
 
 The tests cover validation, date ranges, portion and quantity calculations, pairing keys, device names, and the device cookie settings.
 
+They also cover the recipe import: ingredient lines, saved example pages, refused addresses, and the limits of a fetch. These tests start web servers on the loopback address and never call a real website.
+
 They do not cover SQL, migrations, or HTTP routes. The task excludes every test tagged `postgres`, so a pass says nothing about the integration tests.
 
 ## PostgreSQL integration tests
@@ -100,13 +102,15 @@ They do not render React components, check types, or call the real API. The brow
 
 The script builds the images and starts an isolated Compose project with its own database. It pairs a managing device, which gives each test a new pairing key. Playwright then runs `frontend/tests/*.spec.ts` through nginx, Ktor, and PostgreSQL. The script restarts the backend and the database, then runs the tests that check saved data. In the first run, Playwright reports those restart tests as skipped.
 
-When it exits, the script removes its containers, network, and database volume. It does not remove the two images that it built, named `nutrition-smoke-<id>-backend` and `nutrition-smoke-<id>-frontend`.
+[`ops/smoke.compose.yaml`](../../ops/smoke.compose.yaml) adds a web server named `recipes.example` for the recipe import. It serves the saved pages in [`backend/src/test/resources/pages/`](../../backend/src/test/resources/pages/). The backend refuses private addresses and has no setting to allow them, so this server is on a Docker network with public addresses from 192.52.193.0/24. That block was reserved for a protocol that is no longer used. `SMOKE_PORT` selects one of 16 parts of the block, so two runs at the same time need ports that do not differ by a multiple of 16. If Docker reports that the address pool overlaps, use another port.
+
+When it exits, the script removes its containers, networks, and database volume. It does not remove the two images that it built, named `nutrition-smoke-<id>-backend` and `nutrition-smoke-<id>-frontend`.
 
 The script uses `HOUSEHOLD_TIMEZONE` from `.env` if you set it there. If the value is not a valid timezone, the backend exits at startup and the smoke test fails. The script sets its own values for the other variables that Compose reads.
 
 `interface.spec.ts` covers what all the screens share: phone navigation at 360 px, the theme, keyboard use of the meal dialog, failed requests, and unsaved input. The other files each cover one area of the product.
 
-The smoke test does not cover HTTPS, secure cookies, your other `.env` values, browsers other than Chromium or Chrome, or an upgrade of existing data. It does not compare screenshots or measure color contrast. Look at any visual change yourself, in both themes, on a wide screen and at 360 px. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_DEVICES_SCREENSHOT`, `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, and `SMOKE_SHOPPING_SCREENSHOT` to an absolute file path.
+The smoke test does not cover an import over HTTPS or from the internet. It also does not cover HTTPS access to the application, secure cookies, your other `.env` values, browsers other than Chromium or Chrome, or an upgrade of existing data. It does not compare screenshots or measure color contrast. Look at any visual change yourself, in both themes, on a wide screen and at 360 px. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_DEVICES_SCREENSHOT`, `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, `SMOKE_SHOPPING_SCREENSHOT`, and `SMOKE_IMPORT_SCREENSHOT` to an absolute file path.
 
 ## Where to add a test
 
