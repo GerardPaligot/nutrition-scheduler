@@ -20,6 +20,10 @@ release=/path/to/release.sh      # scripts/release.sh in the vps:app-release ski
 
 ## Release a commit
 
+To release the latest commit of `main`, run `./ops/deploy.sh --check`, then `./ops/deploy.sh`. The script does steps 3 to 5 below, and stops if the checks on `main` have not passed. It needs `gh`, Docker, and the SSH target, which you set once with `git config nutrition.deployTarget USER@HOST`. Then [check the release](#check-a-release).
+
+To release another commit, follow these steps:
+
 1. Run the [quality checks](quality-checks.md) for the change, then run `./ops/check-production.mjs`.
 2. Merge and push the commit, then check it out. `release.sh` only warns you if the commit is not pushed.
 3. Read the current state. Stop if a container is unhealthy or if `vps-app` reports drift.

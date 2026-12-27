@@ -13,6 +13,7 @@ This application lets one household plan its lunches and dinners, schedule cooki
 | [Project scope](PROJECT_SCOPE.md) | You add or change behavior that a user can see. It defines the product rules and the acceptance checks. |
 | [README](README.md) | You set up the application locally or configure it for production. |
 | [`write-spec` skill](.claude/skills/write-spec/SKILL.md) | You create a GitHub issue. |
+| [`deploy` skill](.claude/skills/deploy/SKILL.md) | The maintainer asks to release the latest version of `main`. |
 
 ## Repository layout
 
