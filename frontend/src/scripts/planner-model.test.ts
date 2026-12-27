@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { addDays, dayLabel, groupDinerIds, mealProblem, mondayOf, plannedPortions, toMealRequest, weekDates, type MealForm } from './planner-model';
+import { addDays, cookingWeeks, dayLabel, groupDinerIds, mealProblem, mondayOf, plannedPortions, toMealRequest, weekDates, type MealAssignment, type MealForm } from './planner-model';
 
 test('the seven calendar dates cross a year boundary without skipping Sunday', () => {
   expect(weekDates('2026-12-28')).toEqual([
@@ -29,6 +29,17 @@ test('any day finds the Monday of its week, and text that is not a date finds no
   expect(mondayOf('2026-12-28')).toBe('2026-12-28');
   expect(mondayOf('2026-02-30')).toBeUndefined();
   expect(mondayOf('soon')).toBeUndefined();
+});
+
+test('meals need the weeks in which their batches are cooked, each one once', () => {
+  const meal: MealAssignment = {
+    id: 1, date: '2030-01-14', slot: 'LUNCH', recipeId: null, batchId: 5, cookDate: '2030-01-13', beforeCookDate: false,
+    recipeName: 'Soup', diners: [], portionOverride: null, portions: 1, version: 1,
+  };
+  const single = { ...meal, recipeId: 4, batchId: null, cookDate: null };
+  expect(cookingWeeks([meal, { ...meal, batchId: 6, cookDate: '2030-01-07' }, { ...meal, batchId: 7, cookDate: '2030-01-14' }, single]))
+    .toEqual(['2030-01-07', '2030-01-14']);
+  expect(cookingWeeks([single])).toEqual([]);
 });
 
 const form: MealForm = {

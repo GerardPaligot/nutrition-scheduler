@@ -1,5 +1,5 @@
 import {
-  keepPreviousData, MutationCache, QueryCache, QueryClient, queryOptions, useMutation, useQueryClient,
+  MutationCache, QueryCache, QueryClient, queryOptions, useMutation, useQueryClient,
 } from '@tanstack/react-query';
 import { createContext, useContext } from 'react';
 import { api, ApiError, type HouseholdMember, type PairedDevice, type Session } from './scripts/api';
@@ -28,12 +28,10 @@ export const queries = {
   planner: (date?: string) => queryOptions({
     queryKey: ['planner', weekKey(date)],
     queryFn: () => api<PlannedWeek>(weekPath('/planner', date)),
-    placeholderData: keepPreviousData,
   }),
   cooking: (date?: string) => queryOptions({
     queryKey: ['cooking', weekKey(date)],
     queryFn: () => api<CookingWeek>(weekPath('/batches', date)),
-    placeholderData: keepPreviousData,
   }),
   batch: (id: string) => queryOptions({
     queryKey: ['batch', id], queryFn: () => api<Batch>(`/batches/${encodeURIComponent(id)}`), gcTime: 0,
@@ -61,14 +59,26 @@ export function useSession() {
 interface Write { path: string; method: 'POST' | 'PUT' | 'DELETE'; body?: unknown }
 
 /**
- * Sends a change, then refreshes everything on screen, because recipes, meals, batches, and shopping depend on each other.
+ * The queries that a change can affect on the screen that makes it. The other screens need no entry, because a query
+ * always refreshes when its screen opens.
+ */
+const affected = {
+  member: ['members'],
+  device: ['devices'],
+  recipe: ['recipe'],
+  meal: ['planner', 'cooking'],
+  batch: ['cooking'],
+};
+
+/**
+ * Sends a change, then refreshes what it affects on screen.
  * `isPending` lasts until the refresh ends. Pass what to do next to `mutate`: it does not run once the user has left the screen.
  */
-export function useSave<Saved = void>() {
+export function useSave<Saved = void>(change: keyof typeof affected) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ path, method, body }: Write) => api<Saved>(path, method, body, csrfToken),
-    onSuccess: () => client.invalidateQueries(),
+    onSuccess: () => client.invalidateQueries({ predicate: ({ queryKey }) => affected[change].includes(String(queryKey[0])) }),
   });
 }

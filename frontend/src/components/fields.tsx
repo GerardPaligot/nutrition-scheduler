@@ -52,7 +52,10 @@ export function TextArea({ label, className, ...props }: ComponentProps<'textare
 const step = 'flex w-11 shrink-0 cursor-pointer items-center justify-center text-muted hover:bg-raised hover:text-ink fine:w-9 '
   + 'data-disabled:cursor-default data-disabled:opacity-50 [&_svg]:size-4';
 
-/** A whole number of portions. The form checks the range, so that the field never replaces what the user typed. */
+/**
+ * A whole number of portions. The form checks the range, so that the field never replaces what the user typed.
+ * The locale reads a comma as a decimal mark. With `en`, Base UI drops the comma and turns 2,5 into 25.
+ */
 export function PortionsInput({ label, value, onChange, readOnly = false }:
   { label: string; value: number | null; onChange(value: number | null): void; readOnly?: boolean }) {
   const id = useId();
@@ -60,7 +63,7 @@ export function PortionsInput({ label, value, onChange, readOnly = false }:
   return (
     <NumberField.Root
       id={id} value={value} onValueChange={(next) => onChange(next)} readOnly={locked}
-      min={1} max={maximumPortions} step={1} allowOutOfRange required locale="en" format={{ useGrouping: false }}
+      min={1} max={maximumPortions} step={1} allowOutOfRange required locale="fr" format={{ useGrouping: false }}
       className="grid min-w-0 content-start gap-1.5"
     >
       <label htmlFor={id} className="field-label">{label}</label>

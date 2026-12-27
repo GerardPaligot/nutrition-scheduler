@@ -276,7 +276,7 @@ test('a week shows a missing portion without opening the meal', async ({ page, b
   await expect(planned).toContainText('Short by 2 portions');
   await expect(planned).toContainText('Meal is before the cook date');
 
-  await page.route('**/api/batches/options', (route) => route.abort());
+  await page.route(/\/api\/batches\?week=/, (route) => route.abort());
   await page.reload();
   await expect(planned).toContainText(recipe.name);
   await expect(page.getByRole('alert')).toContainText('Warnings about missing portions could not load.');
@@ -293,4 +293,79 @@ test('a device that is no longer paired returns to the pairing page without hous
   await expect(page.getByRole('status')).toHaveText('Pair this device to continue.');
   await expect(page.getByText(recipe.name)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: household })).toHaveCount(0);
+});
+
+test('a decimal comma in a number of portions is reported instead of saved as another number', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { recipe } = await seed(page, baseURL!);
+  await page.goto(`/#recipes/${recipe.id}/edit`);
+  const portions = page.getByLabel('Base portions');
+  await expect(portions).toHaveValue('4');
+  for (const typed of ['2,5', '2.5']) {
+    await portions.fill(typed);
+    await portions.press('Enter');
+    await expect(page.getByRole('status')).toHaveText('Enter a positive whole number of portions.');
+  }
+  expect((await (await page.request.get(`/api/recipes/${recipe.id}`)).json()).basePortions).toBe(4);
+  await portions.fill('25');
+  await portions.press('Enter');
+  await expect(page.locator('#recipe-yield')).toHaveText('25 portions');
+});
+
+test('the cooked yield that the user typed follows a batch to another week', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { write, recipe, member } = await seed(page, baseURL!);
+  const meal = await write('POST', '/planner/meals', {
+    date: '2026-03-02', slot: 'DINNER', recipeId: recipe.id, dinerIds: [member.id], newCookDate: '2026-03-02',
+  });
+  await page.goto(`/#cooking/2026-03-02/${meal.batchId}`);
+  const card = page.locator('.batch-card').filter({ hasText: recipe.name });
+  await card.getByText('Mark cooked', { exact: true }).click();
+  const cookedYield = card.getByRole('textbox', { name: 'Cooked yield' });
+  await cookedYield.fill('9');
+  await card.getByLabel('Cook date', { exact: true }).fill('2026-03-10');
+  await card.getByRole('button', { name: 'Save batch' }).click();
+  await expect(page).toHaveURL(new RegExp(`#cooking/2026-03-10/${meal.batchId}$`));
+  await expect(cookedYield).toBeVisible();
+  await expect(cookedYield).toHaveValue('9');
+  await card.getByRole('button', { name: 'Save cooked batch' }).click();
+  await expect(card).toContainText('Cooked yield: 9 portions');
+});
+
+test('a week that is still loading does not show the meals of the week before', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  await seed(page, baseURL!);
+  await page.goto('/#planner/2031-04-07');
+  await expect(page.getByRole('heading', { name: 'Monday, Apr 7' })).toBeVisible();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route(/\/api\/planner\?week=2031-04-14/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.getByRole('link', { name: 'Next week' }).click();
+  await expect(page.getByText('Loading…')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Monday, Apr 7' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add meal' })).toHaveCount(0);
+  answer();
+  await expect(page.getByRole('heading', { name: 'Monday, Apr 14' })).toBeVisible();
+});
+
+test('the sidebar collapses, stays collapsed after a reload, and keeps the names of its links', async ({ page }) => {
+  await pairDevice(page);
+  const sidebar = page.getByRole('navigation', { name: 'Household navigation' });
+  const toggle = page.getByRole('button', { name: 'Sidebar' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const width = async () => (await sidebar.boundingBox())!.width;
+  const open = await width();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(await width()).toBeLessThan(open / 2);
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(await width()).toBeLessThan(open / 2);
+  await sidebar.getByRole('link', { name: 'Shopping', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Shopping list' })).toBeVisible();
+  await toggle.click();
+  await expect.poll(width).toBe(open);
 });

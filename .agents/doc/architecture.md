@@ -84,9 +84,9 @@ Each kind of state has one owner:
 ### Rules for a screen
 
 - **Read** with a query from `data.ts`, and show it with [`Loaded`](../../frontend/src/components/Loaded.tsx). It handles the loading state, the failed state with **Try again**, and a failed refresh that keeps the visible data.
-- **Write** with `useSave`. After each successful write it refreshes every query on screen, because recipes, meals, batches, and shopping depend on each other. Queries also refresh when the user returns to the page. There is no polling.
+- **Write** with `useSave`. After each successful write it refreshes the queries on screen that `affected` lists for that kind of change. Add a query there when a screen shows data that its own writes can change. Queries also refresh when their screen opens and when the user returns to the page. There is no polling.
 - **Edit** saved data with `useDraft`. An untouched form follows the server. The first edit copies the server value and its `version`. A refresh therefore cannot erase typing, and a later save still gets a 409 when another device saved first.
-- **Cooking cards** go one step further. `BatchList` in [`Cooking.tsx`](../../frontend/src/screens/Cooking.tsx) keeps the whole batch as it was at the first edit, because another device can move or cook that batch in the meantime.
+- **Cooking cards** go one step further. `Cooking` in [`Cooking.tsx`](../../frontend/src/screens/Cooking.tsx) keeps the whole batch as it was at the first edit, because another device can move or cook that batch in the meantime. It keeps this input above the week, so that it follows a batch whose cook date moves to another week.
 - **Validate** in `Form` from [`fields.tsx`](../../frontend/src/components/fields.tsx). Base UI keeps the value of a select or a number field in a hidden input, where a browser message is easy to miss. Report those problems with `check`.
 - **Ingredient quantities** use a text input, never `PortionsInput`. That field converts its value to a number.
 

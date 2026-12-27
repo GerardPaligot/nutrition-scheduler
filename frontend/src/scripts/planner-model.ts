@@ -69,6 +69,12 @@ export function weekRoute(date: string) {
   return `planner/${date}`;
 }
 
+/** The weeks in which the batches of these meals are cooked. */
+export function cookingWeeks(meals: MealAssignment[]) {
+  const weeks = meals.flatMap((meal) => meal.batchId !== null && meal.cookDate !== null ? mondayOf(meal.cookDate) ?? [] : []);
+  return [...new Set(weeks)];
+}
+
 export type DinerGroup = 'everyone' | 'parents' | 'kids';
 
 export function groupDinerIds(group: DinerGroup, members: { id: number; role: 'ADULT' | 'CHILD' }[]) {

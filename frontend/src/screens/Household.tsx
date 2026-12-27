@@ -18,7 +18,7 @@ const newMember: { id?: number; name: string; role: MemberRole } = { name: '', r
 
 function Members() {
   const members = useQuery(queries.members);
-  const save = useSave();
+  const save = useSave('member');
   const [form, setForm] = useState(newMember);
   const name = useRef<HTMLInputElement>(null);
 
@@ -69,8 +69,8 @@ function deviceLabel(device: PairedDevice) {
 
 function Devices() {
   const devices = useQuery(queries.devices);
-  const offer = useSave<PairingKey>();
-  const remove = useSave();
+  const offer = useSave<PairingKey>('device');
+  const remove = useSave('device');
   const add = useRef<HTMLButtonElement>(null);
   const problem = offer.error ?? remove.error;
 

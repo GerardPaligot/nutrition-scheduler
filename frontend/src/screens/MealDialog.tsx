@@ -31,7 +31,7 @@ export function MealDialog({ open, opened, week, onClose, onSaved }: {
   // Follow a refresh of the week. A meal that another device removed keeps its last known version, and saving reports it.
   const planned = week.meals.find((meal) => meal.id === opened.meal?.id);
   const meal = planned ?? opened.meal;
-  const save = useSave<MealAssignment | undefined>();
+  const save = useSave<MealAssignment | undefined>('meal');
   const pending = save.isPending;
   const start = useRef<HTMLButtonElement>(null);
 

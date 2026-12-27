@@ -42,7 +42,7 @@ function Editor({ recipe, onReload }: { recipe?: Recipe; onReload?(): Promise<bo
   const draft = useDraft(useMemo(() => recipeForm(recipe), [recipe]));
   const { name, basePortions, ingredients, steps, version } = draft.value;
   const suggestions = useQuery(queries.ingredients);
-  const save = useSave<Recipe>();
+  const save = useSave<Recipe>('recipe');
   const [problem, setProblem] = useState('');
   const pending = save.isPending;
   const message = problem || (save.isError ? errorMessage(save.error) : '');

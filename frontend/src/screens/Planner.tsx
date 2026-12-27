@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { ArrowDown, Moon, Pencil, Plus, Sun } from 'lucide-react';
 import { useState } from 'react';
 import { Loaded } from '../components/Loaded';
@@ -8,24 +8,26 @@ import { queries } from '../data';
 import { errorMessage } from '../scripts/api';
 import { cookingRoute, mealWarnings, portionLabel, type Batch } from '../scripts/batch-model';
 import {
-  dayLabel, mealSlots, mondayOf, weekDates, weekRoute, type MealAssignment, type MealSlot, type PlannedWeek,
+  cookingWeeks, dayLabel, mealSlots, mondayOf, weekDates, weekRoute, type MealAssignment, type MealSlot, type PlannedWeek,
 } from '../scripts/planner-model';
 import { addMealId, editMealId, MealDialog, type OpenedMeal } from './MealDialog';
 
 export function Planner({ week: date }: { week?: string }) {
   const week = useQuery(queries.planner(date));
-  const batches = useQuery(queries.batches);
-  const start = week.isPlaceholderData ? date && mondayOf(date) : week.data?.weekStart ?? (date && mondayOf(date));
+  // A meal does not say whether its batch is short. Load only the weeks in which these batches are cooked.
+  const cooking = useQueries({ queries: cookingWeeks(week.data?.meals ?? []).map((monday) => queries.cooking(monday)) });
+  const failed = cooking.filter((query) => query.isError);
+  const start = week.data?.weekStart ?? (date && mondayOf(date));
   return (
     <section aria-labelledby="planner-heading" className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <WeekHeading id="planner-heading" title="Weekly plan" navigation="Week navigation" start={start} route={weekRoute} home="planner" />
-      {batches.isError && (
+      {failed.length > 0 && (
         <Fault
-          message={`Warnings about missing portions could not load. ${errorMessage(batches.error)}`}
-          retrying={batches.isFetching} onRetry={() => void batches.refetch()}
+          message={`Warnings about missing portions could not load. ${errorMessage(failed[0].error)}`}
+          retrying={failed.some((query) => query.isFetching)} onRetry={() => failed.forEach((query) => void query.refetch())}
         />
       )}
-      <Loaded query={week}>{(data) => <Week key={data.weekStart} week={data} batches={batches.data ?? []} />}</Loaded>
+      <Loaded query={week}>{(data) => <Week key={data.weekStart} week={data} batches={cooking.flatMap((query) => query.data?.batches ?? [])} />}</Loaded>
     </section>
   );
 }
