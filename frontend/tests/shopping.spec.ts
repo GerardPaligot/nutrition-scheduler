@@ -1,5 +1,5 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
-import { chooseOption, household, pairDevice } from './fixtures';
+import { chooseOption, confirmRemoval, household, pairDevice } from './fixtures';
 
 type ShoppingSession = Awaited<ReturnType<typeof shoppingSession>>;
 
@@ -40,7 +40,7 @@ async function setShoppingRange(page: Page, start: string, end: string) {
 }
 
 function shoppingLine(page: Page, name: string) {
-  return page.getByRole('region', { name: 'Ingredients required' }).getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
+  return page.getByRole('region', { name: 'Items to buy' }).getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
 }
 
 async function expectLine(line: Locator, required: string, atHome: string, toBuy: string) {
@@ -60,14 +60,42 @@ async function enterAtHome(line: Locator, quantity: string, unit: string) {
   await expect(form).toBeHidden();
 }
 
+function tickBox(page: Page, name: string) {
+  return shoppingLine(page, name).getByRole('checkbox');
+}
+
+function sectionGroup(page: Page, name: string) {
+  return page.getByRole('region', { name: 'Items to buy' }).getByRole('region', { name, exact: true });
+}
+
+/** Fills the item dialog that is open, and saves it. */
+async function saveItem(page: Page, fields: { name?: string; quantity?: string; unit?: string; section?: string }) {
+  const dialog = page.getByRole('dialog');
+  if (fields.name !== undefined) await dialog.getByLabel('Item name').fill(fields.name);
+  if (fields.quantity !== undefined) await dialog.getByLabel('Quantity (optional)').fill(fields.quantity);
+  if (fields.unit) await chooseOption(dialog.getByRole('combobox', { name: 'Unit' }), fields.unit);
+  if (fields.section !== undefined) await dialog.getByLabel('Section').fill(fields.section);
+  await dialog.getByRole('button', { name: 'Save item' }).click();
+  await expect(dialog).toBeHidden();
+}
+
+async function saveSection(page: Page, name: string, section: string) {
+  await shoppingLine(page, name).getByRole('button', { name: 'Section' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Store section' });
+  await dialog.getByLabel('Section').fill(section);
+  await dialog.getByRole('button', { name: 'Save section' }).click();
+  await expect(dialog).toBeHidden();
+}
+
 /** Plans one batch that needs 800 g of pasta. `grow` changes the plan so that it needs 1 kg. */
 async function planPasta(session: ShoppingSession, date: string) {
   const { member, recipe, pasta, onion } = await prepareShopping(session, `${date} ${Date.now()}`);
   const meal = await session.write('/api/planner/meals', {
     date, slot: 'DINNER', recipeId: recipe.id, dinerIds: [member.id], portionOverride: 12, newCookDate: date,
   });
-  const grow = () => session.write(`/api/batches/${meal.batchId}`, { cookDate: date, fixedYield: 15, version: 1 }, 'PUT');
-  return { pasta, onion, grow };
+  let version = 1;
+  const cookFor = (portions: number) => session.write(`/api/batches/${meal.batchId}`, { cookDate: date, fixedYield: portions, version: version++ }, 'PUT');
+  return { pasta, onion, cookFor, grow: () => cookFor(15) };
 }
 
 test('both parents see the same shopping list for a custom range', async ({ browser, baseURL }) => {
@@ -99,6 +127,12 @@ test('both parents see the same shopping list for a custom range', async ({ brow
   await expectLine(shoppingLine(desktop, diced), '3', 'None', '3');
   await expectLine(shoppingLine(desktop, onion), '1', 'None', '1');
   await enterAtHome(shoppingLine(desktop, pasta), '300', 'g');
+  // The restart test reads these again.
+  await tickBox(desktop, pasta).click();
+  await expect(tickBox(desktop, pasta)).toBeChecked();
+  await saveSection(desktop, onion, `Vegetables ${process.env.SMOKE_SHOPPING_RUN ?? onion}`);
+  await desktop.getByRole('button', { name: 'Add item' }).click();
+  await saveItem(desktop, { name: `Dish soap ${process.env.SMOKE_SHOPPING_RUN ?? onion}`, quantity: '2' });
   const batches = desktop.getByRole('region', { name: 'Batches to cook' });
   await expect(batches.getByRole('link', { name: recipe.name, exact: true })).toHaveCount(1);
   await expect(batches.getByRole('link', { name: other.name, exact: true })).toBeVisible();
@@ -107,7 +141,7 @@ test('both parents see the same shopping list for a custom range', async ({ brow
 
   await phone.goto('/#shopping/2026-09-07/2026-09-13');
   await expectLine(shoppingLine(phone, pasta), '1 kg', '300 g', '700 g');
-  const ingredients = (page: Page) => page.getByRole('region', { name: 'Ingredients required' }).getByRole('list');
+  const ingredients = (page: Page) => page.getByRole('region', { name: 'Items to buy' });
   expect(await ingredients(phone).textContent()).toBe(await ingredients(desktop).textContent());
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     await phone.evaluate(() => window.innerWidth),
@@ -336,6 +370,221 @@ test('the shopping list fits a phone, a tablet, and a computer', async ({ page, 
   }
 });
 
+test('a tick is saved for both devices and follows the quantity to buy', async ({ page, browser, baseURL }) => {
+  await pairDevice(page);
+  const { pasta, onion, cookFor } = await planPasta(await shoppingSession(page, baseURL!), '2027-07-05');
+  const partner = await browser.newPage({ baseURL });
+  await pairDevice(partner);
+  for (const parent of [page, partner]) {
+    await parent.goto('/#shopping/2027-07-05/2027-07-11');
+    await expect(tickBox(parent, pasta)).not.toBeChecked();
+  }
+  // Quick ticks do not wait for each other. The visible name is the target.
+  for (const name of [pasta, onion]) await shoppingLine(page, name).getByText(name, { exact: true }).click();
+  for (const name of [pasta, onion]) await expect(tickBox(page, name)).toBeChecked();
+  await expect(shoppingLine(page, pasta).getByText(pasta, { exact: true })).toHaveCSS('color', await mutedColor(page));
+  await page.reload();
+  await expect(tickBox(page, pasta)).toBeChecked();
+  await expectLine(shoppingLine(page, pasta), '800 g', 'None', '800 g');
+
+  await expect(tickBox(partner, pasta)).not.toBeChecked();
+  await returnTo(partner);
+  await expect(tickBox(partner, pasta)).toBeChecked();
+  await tickBox(partner, onion).click();
+  await expect(tickBox(partner, onion)).not.toBeChecked();
+  await page.getByRole('button', { name: 'Refresh list' }).click();
+  await expect(tickBox(page, onion)).not.toBeChecked();
+
+  await cookFor(6);
+  await page.getByRole('button', { name: 'Refresh list' }).click();
+  await expectLine(shoppingLine(page, pasta), '400 g', 'None', '400 g');
+  await expect(tickBox(page, pasta)).toBeChecked();
+  await cookFor(15);
+  // The partner still sees the earlier quantity, so the server refuses the tick.
+  await tickBox(partner, onion).click();
+  const onionLine = shoppingLine(partner, onion);
+  await expect(onionLine.getByRole('alert')).toContainText('The quantity to buy changed.');
+  await expect(tickBox(partner, onion)).not.toBeChecked();
+  await onionLine.getByRole('button', { name: 'Reload list' }).click();
+  await expect(onionLine.getByRole('alert')).toBeHidden();
+  await expectLine(shoppingLine(partner, pasta), '1 kg', 'None', '1 kg');
+  await expect(tickBox(partner, pasta)).not.toBeChecked();
+  await partner.close();
+});
+
+/** The color of the text that a parent no longer needs. */
+function mutedColor(page: Page) {
+  return page.getByRole('region', { name: 'Items to buy' }).getByRole('term').first().evaluate((term) => getComputedStyle(term).color);
+}
+
+/** Does what the browser does when the parent returns to the page. */
+function returnTo(page: Page) {
+  return page.evaluate(() => { window.dispatchEvent(new Event('visibilitychange')); });
+}
+
+test('a tick that the connection loses is reported and not shown as saved', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { pasta } = await planPasta(await shoppingSession(page, baseURL!), '2027-07-12');
+  await page.goto('/#shopping/2027-07-12/2027-07-18');
+  const line = shoppingLine(page, pasta);
+  const box = tickBox(page, pasta);
+  await expect(box).not.toBeChecked();
+  await page.route('**/api/shopping/tick', (route) => route.abort());
+  await box.click();
+  await expect(line.getByRole('alert')).toContainText('The server is unavailable.');
+  await expect(box).not.toBeChecked();
+  await page.unroute('**/api/shopping/tick');
+  await box.click();
+  await expect(box).toBeChecked();
+  await expect(line.getByRole('alert')).toBeHidden();
+
+  // A slow answer does not show the change before it is saved.
+  let fail = () => {};
+  await page.route('**/api/shopping/tick', async (route) => {
+    await new Promise<void>((resolve) => { fail = resolve; });
+    await route.abort();
+  });
+  await box.click();
+  await expect(line.getByRole('status')).toHaveText('Saving…');
+  await expect(box).toBeChecked();
+  fail();
+  await expect(line.getByRole('alert')).toContainText('The server is unavailable.');
+  await expect(box).toBeChecked();
+});
+
+test('a saved tick shows before a slow refresh of the list ends', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { pasta, onion } = await planPasta(await shoppingSession(page, baseURL!), '2027-08-16');
+  await page.goto('/#shopping/2027-08-16/2027-08-22');
+  await expect(tickBox(page, pasta)).not.toBeChecked();
+  await page.route('**/api/shopping?*', () => {});
+  for (const name of [pasta, onion]) {
+    await tickBox(page, name).click();
+    await expect(tickBox(page, name)).toBeChecked();
+  }
+});
+
+test('an added item is edited, ticked, and removed, and the plan does not change it', async ({ page, browser, baseURL }) => {
+  await pairDevice(page);
+  const { pasta, grow } = await planPasta(await shoppingSession(page, baseURL!), '2027-07-19');
+  const milk = `Milk ${pasta}`;
+  const soap = `Dish soap ${pasta}`;
+  await page.goto('/#shopping/2027-07-19/2027-07-25');
+  const add = page.getByRole('button', { name: 'Add item' });
+  await add.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Item name')).toBeFocused();
+  await dialog.getByLabel('Item name').fill(milk);
+  await dialog.getByLabel('Quantity (optional)').fill('0');
+  await dialog.getByRole('button', { name: 'Save item' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Enter a positive quantity');
+  await saveItem(page, { quantity: '1,5', unit: 'l' });
+  await expect(add).toBeFocused();
+  await expect(shoppingLine(page, milk)).toContainText('1.5 l');
+  await add.click();
+  await expect(dialog.getByLabel('Item name')).toHaveValue('');
+  await saveItem(page, { name: soap });
+  await tickBox(page, soap).click();
+  await expect(tickBox(page, soap)).toBeChecked();
+
+  const partner = await browser.newPage({ baseURL });
+  await pairDevice(partner);
+  await partner.goto('/#shopping/2027-07-19/2027-07-25');
+  await expect(tickBox(partner, soap)).toBeChecked();
+  await expect(tickBox(partner, milk)).not.toBeChecked();
+
+  await grow();
+  await page.getByRole('button', { name: 'Refresh list' }).click();
+  await expectLine(shoppingLine(page, pasta), '1 kg', 'None', '1 kg');
+  await expect(tickBox(page, soap)).toBeChecked();
+  const edit = shoppingLine(page, milk).getByRole('button', { name: 'Edit' });
+  await edit.click();
+  await saveItem(page, { quantity: '2' });
+  await expect(shoppingLine(page, milk)).toContainText('2 l');
+  await expect(edit).toBeFocused();
+
+  // The partner still has the first version of the milk.
+  await partner.context().route('**/api/shopping?*', (route) => route.abort());
+  await shoppingLine(partner, milk).getByRole('button', { name: 'Edit' }).click();
+  const partnerDialog = partner.getByRole('dialog');
+  await partnerDialog.getByLabel('Quantity (optional)').fill('3');
+  await partnerDialog.getByRole('button', { name: 'Save item' }).click();
+  await expect(partnerDialog.getByRole('alert')).toContainText('changed on another device');
+  await expect(partnerDialog.getByLabel('Quantity (optional)')).toHaveValue('3');
+  await partner.context().unroute('**/api/shopping?*');
+  await partnerDialog.getByRole('button', { name: 'Reload list' }).click();
+  await expect(partnerDialog).toBeHidden();
+  await expect(shoppingLine(partner, milk)).toContainText('2 l');
+
+  await edit.click();
+  await confirmRemoval(dialog.getByRole('button', { name: 'Remove item' }), `Remove ${milk} from this list?`, 'Remove item');
+  await expect(dialog).toBeHidden();
+  await expect(shoppingLine(page, milk)).toHaveCount(0);
+  await expect(add).toBeFocused();
+  await expect(shoppingLine(page, soap)).toBeVisible();
+
+  await tickBox(partner, milk).click();
+  await expect(shoppingLine(partner, milk).getByRole('alert')).toContainText('no longer on the shopping list');
+  await shoppingLine(partner, milk).getByRole('button', { name: 'Reload list' }).click();
+  await expect(shoppingLine(partner, milk)).toHaveCount(0);
+  await expect(partner.getByRole('button', { name: 'Add item' })).toBeFocused();
+  await partner.close();
+});
+
+test('items are grouped by a section that later lists remember', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { pasta, onion } = await planPasta(await shoppingSession(page, baseURL!), '2027-07-26');
+  const vegetables = `Vegetables ${pasta}`;
+  const dry = `Dry food ${pasta}`;
+  await page.goto('/#shopping/2027-07-26/2027-08-01');
+  await saveSection(page, onion, vegetables);
+  await expect(sectionGroup(page, vegetables)).toContainText(onion);
+  // The row moved to the new group, and the focus follows it.
+  await expect(shoppingLine(page, onion).getByRole('button', { name: 'Section' })).toBeFocused();
+  await expect(sectionGroup(page, 'No section')).toContainText(pasta);
+
+  await page.getByRole('button', { name: 'Add item' }).click();
+  await expect(page.getByRole('dialog').locator(`option[value="${vegetables}"]`)).toHaveCount(1);
+  await saveItem(page, { name: `Carrots ${pasta}`, section: vegetables.toUpperCase() });
+  await expect(sectionGroup(page, vegetables.toUpperCase()).getByRole('listitem')).toHaveCount(2);
+  // The latest spelling renames the group, so a parent can correct it.
+  await saveSection(page, onion, vegetables);
+  await expect(sectionGroup(page, vegetables).getByRole('listitem')).toHaveCount(2);
+  await expect(sectionGroup(page, vegetables).getByRole('listitem').first()).toContainText(`Carrots ${pasta}`);
+  await saveSection(page, pasta, dry);
+  await expect(page.getByRole('region', { name: 'Items to buy' }).getByRole('heading', { level: 3 })).toHaveText([dry, vegetables, 'No section']);
+
+  await setShoppingRange(page, '2027-07-26', '2027-08-02');
+  await expect(page).toHaveURL(/2027-08-02$/);
+  await expect(sectionGroup(page, vegetables).getByRole('listitem')).toHaveCount(1);
+  await expect(sectionGroup(page, vegetables)).toContainText(onion);
+  await saveSection(page, onion, '');
+  await expect(sectionGroup(page, vegetables)).toHaveCount(0);
+  await expect(sectionGroup(page, 'No section')).toContainText(onion);
+});
+
+test('an item is easy to tick on a phone', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await pairDevice(page);
+  const { pasta } = await planPasta(await shoppingSession(page, baseURL!), '2027-08-09');
+  await page.goto('/#shopping/2027-08-09/2027-08-15');
+  await page.getByRole('button', { name: 'Add item' }).click();
+  const soap = `Dish soap ${pasta}`;
+  await saveItem(page, { name: soap, quantity: '123456789.123456', unit: 'ml', section: `Cleaning${pasta.replaceAll(' ', '')}${'x'.repeat(40)}` });
+  for (const name of [pasta, soap]) {
+    const line = shoppingLine(page, name);
+    const label = line.locator('label');
+    const target = (await label.boundingBox())!;
+    const row = (await line.boundingBox())!;
+    expect(target.height).toBeGreaterThanOrEqual(44);
+    expect(target.width).toBeGreaterThanOrEqual(row.width - 40);
+    // The far end of the row works as well as the box.
+    await label.click({ position: { x: target.width - 5, y: 5 } });
+    await expect(tickBox(page, name)).toBeChecked();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
 test('shopping list regeneration survives a restart', async ({ page }) => {
   test.skip(!process.env.SMOKE_RESTART_CHECK, 'Run explicitly after the service restart.');
   const tag = process.env.SMOKE_SHOPPING_RUN;
@@ -344,4 +593,8 @@ test('shopping list regeneration survives a restart', async ({ page }) => {
   await page.goto('/#shopping/2026-09-07/2026-09-13');
   await expectLine(shoppingLine(page, `Pasta ${tag}`), '1 kg', '300 g', '700 g');
   await expect(page.getByRole('link', { name: `Bolognese ${tag}`, exact: true })).toHaveCount(1);
+  await expect(tickBox(page, `Pasta ${tag}`)).toBeChecked();
+  await expect(tickBox(page, `Diced vegetables ${tag}`)).not.toBeChecked();
+  await expect(shoppingLine(page, `Dish soap ${tag}`)).toContainText('2');
+  await expect(sectionGroup(page, `Vegetables ${tag}`)).toContainText(`Onion ${tag}`);
 });

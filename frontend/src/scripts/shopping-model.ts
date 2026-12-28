@@ -1,5 +1,5 @@
 import type { MealSlot } from './planner-model';
-import { formatQuantity, ingredientUnits, type Amount, type IngredientUnit } from './recipe-model';
+import { decimalText, formatQuantity, ingredientUnits, type Amount, type IngredientUnit } from './recipe-model';
 
 export interface ShoppingRange {
   start: string;
@@ -16,10 +16,27 @@ export interface ShoppingLine {
   atHome: Amount | null;
   toBuy: Amount;
   version: number;
+  ticked: boolean;
+  section: string | null;
 }
+
+/** An item that no recipe contains. */
+export interface AddedItem {
+  id: number;
+  name: string;
+  amount: Amount | null;
+  section: string | null;
+  ticked: boolean;
+  version: number;
+}
+
+export type ListEntry = ShoppingLine | AddedItem;
 
 export interface ShoppingList extends ShoppingRange {
   ingredients: ShoppingLine[];
+  items: AddedItem[];
+  /** The names that the household uses, to suggest in a form. */
+  sections: string[];
   batches: { id: number; name: string; cookDate: string; plannedPortions: number; shortage: number }[];
   unbatchedMeals: { date: string; slot: MealSlot; recipeName: string }[];
 }
@@ -27,6 +44,56 @@ export interface ShoppingList extends ShoppingRange {
 /** Names a line. The quantity tells a count and a weight of the same ingredient apart. */
 export function lineLabel({ name, required }: ShoppingLine) {
   return `${name}, ${formatQuantity(required)} required`;
+}
+
+export function itemLabel({ name, amount }: AddedItem) {
+  return amount ? `${name}, ${formatQuantity(amount)}` : name;
+}
+
+export const isIngredient = (entry: ListEntry): entry is ShoppingLine => 'ingredientId' in entry;
+
+/** Groups what to buy by store section. Entries without a section come last. */
+export function sectionGroups({ ingredients, items }: Pick<ShoppingList, 'ingredients' | 'items'>) {
+  const groups = new Map<string | null, ListEntry[]>();
+  for (const entry of [...ingredients, ...items]) groups.set(entry.section, [...groups.get(entry.section) ?? [], entry]);
+  return [...groups]
+    .map(([section, entries]) => ({ section, entries: entries.sort((a, b) => a.name.localeCompare(b.name)) }))
+    .sort((a, b) => a.section === null ? 1 : b.section === null ? -1 : a.section.localeCompare(b.section));
+}
+
+const sameEntry = (a: ListEntry, b: ListEntry) => isIngredient(a)
+  ? isIngredient(b) && a.ingredientId === b.ingredientId && a.family === b.family
+  : !isIngredient(b) && a.id === b.id;
+
+/** The list with the saved entry in place of the earlier one. Another date range has its own ticks, so it does not change. */
+export function withSaved(list: ShoppingList, { start, end }: ShoppingRange, saved: ListEntry): ShoppingList {
+  if (list.start !== start || list.end !== end) return list;
+  const replace = <Entry extends ListEntry>(entries: Entry[]) => entries.map((entry) => sameEntry(entry, saved) ? saved as Entry : entry);
+  return { ...list, ingredients: replace(list.ingredients), items: replace(list.items) };
+}
+
+/** The server refuses a tick when `toBuy` is no longer the quantity to buy. */
+export function tickRequest({ start, end }: ShoppingRange, { ingredientId, family, toBuy }: ShoppingLine, ticked: boolean) {
+  return { start, end, ingredientId, family, ticked, toBuy };
+}
+
+export interface ItemForm { name: string; quantity: string; unit: IngredientUnit; section: string; version?: number }
+
+export function itemForm(item?: AddedItem): ItemForm {
+  return {
+    name: item?.name ?? '', quantity: item?.amount?.quantity ?? '', unit: item?.amount?.unit ?? 'COUNT',
+    section: item?.section ?? '', version: item?.version,
+  };
+}
+
+/** A new item needs the range of its list. A saved one needs the version that the form started from. */
+export function itemRequest({ name, quantity, unit, section, version }: ItemForm, { start, end }: ShoppingRange) {
+  const amount = quantity.trim() ? { quantity: decimalText(quantity), unit } : null;
+  return { name: name.trim(), amount, ...sectionRequest(section), ...(version === undefined ? { start, end } : { version }) };
+}
+
+export function sectionRequest(section: string) {
+  return { section: section.trim() || null };
 }
 
 export function atHomeForm({ atHome, required, version }: ShoppingLine) {
