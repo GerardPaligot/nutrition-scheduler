@@ -13,6 +13,7 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 ### Household and weekly planner
 
 - Set up the household members and identify adults and children. The planner offers Everyone, Parents, and Kids as shortcuts, alongside individual selection.
+- If another device changed a member after a parent started to edit it, the save is refused and keeps what the parent typed. The parent can then reload the member. This applies to all members, also those added earlier.
 - Plan lunches and dinners. A slot can be empty, contain a meal shared by the household, or contain multiple assignments for different diners. A meal can also be assigned to a single person.
 - Each assignment specifies the date, lunch or dinner, recipe, diners, and total portions. Start with one portion per selected diner and allow the total to be edited.
 - Count adult and child portions equally for ingredient scaling. Portions from a batch can be assigned to any combination of adults and children.
@@ -80,6 +81,7 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - A parent can add an item that no recipe contains, such as milk or dish soap, with an optional quantity. They can edit it, tick it, and remove it. An added item belongs to the list for its date range. Changes to the plan never remove it, and its quantity is never combined with the ingredients of recipes.
 - An ingredient or an added item can have a store section, such as "Vegetables". The list groups the items by section, in alphabetical order. The items without a section come last, in one group.
 - The section of an ingredient applies to all lists. The section of an added item applies only to that item.
+- If another device changed the section of an ingredient, or its spelling, after a parent started to edit it, the save is refused and keeps what the parent typed. The parent can then reload the list. This applies to all ingredients, also those with an earlier section.
 - Names that differ only in capital letters are the same section. The latest spelling that a parent saves renames the section in all lists, for ingredients and added items.
 - Prices, several stores, a custom order of the sections, and use without a connection are not included.
 
@@ -126,7 +128,3 @@ Spaghetti bolognese has a base yield of 12 portions. The original batch served s
 | Pepper | 8 g |
 
 Preparation instructions are available from the recipe owner and can be entered in the recipe library.
-
-## Batch lifecycle proposal
-
-The [third milestone plan](MILESTONE_03.md) proposes making a batch historical when a parent marks it cooked. Planned batches would use the current recipe until that point.
