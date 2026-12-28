@@ -487,6 +487,8 @@ test('open forms follow a section that the other parent changes', async ({ page,
   const dialog = page.getByRole('dialog', { name: 'Store section' });
   await expect(dialog.getByLabel('Section')).toHaveValue(`Dry ${pasta}`);
   await returnTo(partner);
+  // A form that starts before the refresh ends is outdated, and the server refuses it.
+  await expect(sectionGroup(partner, `Dry ${pasta}`)).toContainText(pasta);
   await saveSection(partner, pasta, `Pantry ${pasta}`);
   await returnTo(page);
   await expect(dialog.getByLabel('Section')).toHaveValue(`Pantry ${pasta}`);
@@ -559,10 +561,14 @@ test('an added item is edited, ticked, and removed, and the plan does not change
   await shoppingLine(partner, milk).getByRole('button', { name: 'Edit' }).click();
   const partnerDialog = partner.getByRole('dialog');
   await partnerDialog.getByLabel('Quantity (optional)').fill('3');
+  // The list refreshes behind the dialog, and the dialog keeps what was typed.
+  await partner.context().unroute('**/api/shopping?*');
+  await returnTo(partner);
+  await expect(partner.locator('li').filter({ hasText: milk })).toContainText('2 l');
+  await expect(partnerDialog.getByLabel('Quantity (optional)')).toHaveValue('3');
   await partnerDialog.getByRole('button', { name: 'Save item' }).click();
   await expect(partnerDialog.getByRole('alert')).toContainText('changed on another device');
   await expect(partnerDialog.getByLabel('Quantity (optional)')).toHaveValue('3');
-  await partner.context().unroute('**/api/shopping?*');
   await partnerDialog.getByRole('button', { name: 'Reload list' }).click();
   await expect(partnerDialog).toBeHidden();
   await expect(shoppingLine(partner, milk)).toContainText('2 l');

@@ -285,6 +285,13 @@ test('unsaved member input survives when another device changes the member', asy
   await expect(page.getByRole('status')).toContainText('changed on another device');
   await expect(name).toHaveValue(`${member.name} Alexis`);
   expect(await saved()).toMatchObject({ name: `${member.name} Robin`, role: 'CHILD' });
+
+  // A reload that fails keeps the input and offers another try.
+  await page.route('**/api/members', (route) => route.abort());
+  await page.getByRole('button', { name: 'Reload member' }).click();
+  await expect(page.getByRole('alert')).toContainText('This may be out of date.');
+  await expect(name).toHaveValue(`${member.name} Alexis`);
+  await page.unroute('**/api/members');
   await page.getByRole('button', { name: 'Reload member' }).click();
   await expect(name).toHaveValue(`${member.name} Robin`);
   await expect(page.getByRole('combobox', { name: 'Role' })).toHaveText('Child');

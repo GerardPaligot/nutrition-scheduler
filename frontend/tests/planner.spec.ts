@@ -220,6 +220,10 @@ test('two devices share the same week and a stale editor cannot overwrite a newe
   editor = await setPortions(phone, '3');
   await editor.getByRole('button', { name: 'Save meal' }).click();
   await expect(meal(phone)).toContainText('3 portions');
+  // The week refreshes behind the dialog when the user returns to the page, and the dialog keeps what was typed.
+  await desktop.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await expect(desktop.locator('li').filter({ hasText: bolognese })).toContainText('3 portions');
+  await expect(desktopEditor.getByRole('textbox', { name: 'Portions' })).toHaveValue('4');
   await desktopEditor.getByRole('button', { name: 'Save meal' }).click();
   await expect(desktopEditor.getByRole('alert')).toContainText('changed on another device');
   await expect(desktopEditor.getByRole('textbox', { name: 'Portions' })).toHaveValue('4');

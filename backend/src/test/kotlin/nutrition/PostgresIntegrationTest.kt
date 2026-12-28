@@ -774,6 +774,9 @@ class PostgresIntegrationTest {
             assertEquals(HttpStatusCode.Conflict, edit(partner, "Alexis", "ADULT", second))
             val latest = """{"name":"Sasha","role":"CHILD"}"""
             assertEquals(HttpStatusCode.NotFound, edit(foreign, "Theirs", "ADULT", latest))
+            // A page from before the check does not send the member that it saw.
+            assertEquals(HttpStatusCode.BadRequest,
+                partner.send(HttpMethod.Put, "/api/members/$id", """{"name":"Alexis","role":"ADULT"}""").status)
             assertEquals("""[{"id":$id,"name":"Sasha","role":"CHILD"}]""", partner.get("/api/members").bodyAsText())
         }
     }
@@ -839,8 +842,8 @@ class PostgresIntegrationTest {
                 parent.send(HttpMethod.Put, "/api/ingredients/${onion["ingredientId"]}/section", body).status)
             assertEquals(JsonPrimitive("Légumes"), section(parent, "Onion COUNT"))
 
-            // A form that shows an earlier section, or none, cannot replace the newer one.
-            for (seen in listOf(JsonNull, JsonPrimitive("Dairy"))) {
+            // A form that shows an earlier section, an earlier spelling, or none cannot replace the newer one.
+            for (seen in listOf(JsonNull, JsonPrimitive("Dairy"), JsonPrimitive("légumes"))) {
                 assertEquals(HttpStatusCode.Conflict, assign(partner, onion, "Frozen", previous = seen).status)
                 assertEquals(HttpStatusCode.Conflict, assign(partner, onion, null, previous = seen).status)
             }
