@@ -90,7 +90,7 @@ Each kind of state has one owner:
 
 - **Read** with a query from `data.ts`, and show it with [`Loaded`](../../frontend/src/components/Loaded.tsx). It handles the loading state, the failed state with **Try again**, and a failed refresh that keeps the visible data.
 - **Write** with `useSave`. After each successful write it refreshes the queries on screen that `affected` lists for that kind of change. Pass `onSaved` to put the answer in the query data before that refresh, as `useEntrySave` in `Shopping.tsx` does for ticks and quantities at home. Add a query there when a screen shows data that its own writes can change. Queries also refresh when their screen opens and when the user returns to the page. There is no polling.
-- **Edit** saved data with `useDraft`. An untouched form follows the server. The first edit copies the server value and its `version`. A refresh therefore cannot erase typing, and a later save still gets a 409 when another device saved first.
+- **Edit** saved data with `useDraft`. An untouched form follows the server. The first edit copies the server value, with its `version` or its `previous` values. A refresh therefore cannot erase typing, and a later save still gets a 409 when another device saved first.
 - **Cooking cards** go one step further. `Cooking` in [`Cooking.tsx`](../../frontend/src/screens/Cooking.tsx) keeps the whole batch as it was at the first edit, because another device can move or cook that batch in the meantime. It keeps this input above the week, so that it follows a batch whose cook date moves to another week.
 - **Validate** in `Form` from [`fields.tsx`](../../frontend/src/components/fields.tsx). Base UI keeps the value of a select or a number field in a hidden input, where a browser message is easy to miss. Report those problems with `check`.
 - **Ingredient quantities** use a text input, never `PortionsInput`. That field converts its value to a number.
@@ -167,7 +167,9 @@ Recipes, meals, batches, quantities at home, and added items have a `version` co
 
 Deleting a meal, a batch, or an added item also requires its version, as a query parameter. Every write to a meal in an existing batch increments the version of that batch, through `lockBatches` and `bumpBatchVersions`. This includes a change to the diners or portions that keeps the same batch. A move between batches increments both versions. A batch form that was open before the meal changed therefore gets a conflict.
 
-Members, ticks, and the section of an ingredient have no version, so the last save wins. A tick of an ingredient still returns 409 when the quantity to buy on screen is no longer the current one, because the parent did not see the new quantity. A recipe edit does not change the version of its planned batches.
+Members and the section of an ingredient have no version. The client sends the values that the form started from as `previous`, and the backend returns 409 when they are no longer the saved ones. See the `PUT` routes in [`Members.kt`](../../backend/src/main/kotlin/nutrition/Members.kt) and [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt).
+
+Ticks have no version either, so the last save wins. A tick of an ingredient still returns 409 when the quantity to buy on screen is no longer the current one, because the parent did not see the new quantity. A recipe edit does not change the version of its planned batches.
 
 ### Change the schema with a new migration
 

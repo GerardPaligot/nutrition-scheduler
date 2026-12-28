@@ -119,9 +119,15 @@ internal data class RecipeDetail(
     val version: Long,
 )
 
-// Without a default, a request that omits the key is invalid. Only an explicit null clears the section.
 @Serializable
 private data class IngredientSection(val section: String?)
+
+/**
+ * `previous` is the section that the parent saw. Without a version, it shows whether another device saved since.
+ * Without a default, a request that omits a key is invalid. Only an explicit null clears the section.
+ */
+@Serializable
+private data class SectionEdit(val section: String?, val previous: String?)
 
 internal val quantityPattern = Regex("""[0-9]{1,9}(\.[0-9]{1,6})?""")
 
@@ -247,14 +253,19 @@ internal fun Route.recipeRoutes(database: Database, web: WebAccess) {
     put("/ingredients/{id}/section") {
         val access = call.requireHousehold(database, web, write = true)
         val id = call.resourceId()
-        val name = call.receive<IngredientSection>().section?.let { requiredName(it, "section") }
+        val edit = call.receive<SectionEdit>()
+        val name = edit.section?.let { requiredName(it, "section") }
         val saved = database.query {
-            val section = name?.let { sectionId(access.householdId, it) }
-            val changed = Ingredients.update({ (Ingredients.householdId eq access.householdId) and (Ingredients.id eq id) }) {
-                it[Ingredients.sectionId] = section
+            fun nameOf(section: Long?) =
+                section?.let { StoreSections.select(StoreSections.name).where { StoreSections.id eq it }.single()[StoreSections.name] }
+            val scope = (Ingredients.householdId eq access.householdId) and (Ingredients.id eq id)
+            val current = Ingredients.select(Ingredients.sectionId).where { scope }.forUpdate().singleOrNull() ?: missing("Ingredient")
+            if (nameOf(current[Ingredients.sectionId]) != edit.previous) {
+                throw ApiError(HttpStatusCode.Conflict, "This section changed on another device. Reload the list.")
             }
-            if (changed == 0) missing("Ingredient")
-            section?.let { StoreSections.select(StoreSections.name).where { StoreSections.id eq it }.single()[StoreSections.name] }
+            val section = name?.let { sectionId(access.householdId, it) }
+            Ingredients.update({ scope }) { it[Ingredients.sectionId] = section }
+            nameOf(section)
         }
         call.respond(IngredientSection(saved))
     }

@@ -104,11 +104,13 @@ When it exits, the script removes its containers, network, and database volume. 
 
 The script uses `HOUSEHOLD_TIMEZONE` from `.env` if you set it there. If the value is not a valid timezone, the backend exits at startup and the smoke test fails. The script sets its own values for the other variables that Compose reads.
 
-`interface.spec.ts` covers what all the screens share: phone navigation at 360 px, the theme, keyboard use of the meal dialog, failed requests, and unsaved input. `cook.spec.ts` replaces the wake lock of the browser, so it does not prove that a real screen stays on. The other files each cover one area of the product.
+`interface.spec.ts` covers what all the screens share: phone navigation at 360 px, the theme, keyboard use of the meal dialog, failed requests, and unsaved input, also when another device changes the same data. It fails if a file in `src/screens/` has a form that its `changedElsewhere` list does not have, or if a test in that list no longer exists. `cook.spec.ts` replaces the wake lock of the browser, so it does not prove that a real screen stays on. The other files each cover one area of the product.
 
 The smoke test does not cover HTTPS, secure cookies, your other `.env` values, browsers other than Chromium or Chrome, or an upgrade of existing data. It does not compare screenshots or measure color contrast. Look at any visual change yourself, in both themes, on a wide screen and at 360 px. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_DEVICES_SCREENSHOT`, `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, `SMOKE_COOK_SCREENSHOT`, `SMOKE_COPY_SCREENSHOT`, `SMOKE_HISTORY_SCREENSHOT`, and `SMOKE_SHOPPING_SCREENSHOT` to an absolute file path.
 
 ## Where to add a test
+
+For each new handler, guard, or special case, add a test that fails when you remove or break that code. Before you open the pull request, break the code once to see the test fail.
 
 | What you want to test | Location | Notes |
 | --- | --- | --- |

@@ -42,5 +42,6 @@ Run these commands from the repository root. The README lists the [tools to inst
 
 - Stay within the project scope. Ask the maintainer before you add behavior that it does not describe.
 - Run the checks that the quality checks document lists for your type of change. If you cannot run one, say so in the pull request and give the reason.
-- When a change makes a document wrong, correct the document in the same pull request.
+- When you add behavior that a user can see, write in `PROJECT_SCOPE.md` also when it is not available, how it treats older data, and what else it changes. Do not leave such a rule only in a milestone, the architecture document, or the code.
+- Before you open a pull request, search `README.md`, `PROJECT_SCOPE.md`, the `MILESTONE_*.md` files, and `.agents/doc/` for each function, table, test file, and feature that you changed. In the same pull request, correct every sentence that is now wrong or incomplete, including lists of uses and of what the tests cover.
 - Never commit secrets, personal data, or household details. The repository is public.

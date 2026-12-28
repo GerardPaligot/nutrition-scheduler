@@ -43,14 +43,15 @@ function SectionForm({ open, line, sections, save, start, onClose }: {
   start: RefObject<HTMLInputElement | null>; onClose(): void;
 }) {
   const client = useQueryClient();
-  const draft = useDraft({ section: line.section ?? '' });
+  const draft = useDraft({ section: line.section ?? '', previous: line.section });
   const pending = save.isPending;
 
   function write() {
     // The form still takes clicks while the dialog fades out.
     if (!open) return;
     if (!draft.edited) return onClose();
-    save.mutate({ path: `/ingredients/${line.ingredientId}/section`, method: 'PUT', body: sectionRequest(draft.value.section) }, { onSuccess: onClose });
+    const { section, previous } = draft.value;
+    save.mutate({ path: `/ingredients/${line.ingredientId}/section`, method: 'PUT', body: { ...sectionRequest(section), previous } }, { onSuccess: onClose });
   }
 
   async function reload() {

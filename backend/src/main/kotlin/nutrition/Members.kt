@@ -25,6 +25,10 @@ internal data class MemberDraft(val name: String, val role: MemberRole) {
     fun validated() = copy(name = requiredName(name, "member"))
 }
 
+/** `previous` is the member that the parent saw. Without a version, it shows whether another device saved since. */
+@Serializable
+private data class MemberEdit(val name: String, val role: MemberRole, val previous: MemberDraft)
+
 @Serializable
 private data class Member(val id: Long, val name: String, val role: MemberRole)
 
@@ -69,14 +73,20 @@ internal fun Route.memberRoutes(database: Database, web: WebAccess) {
         put("/{id}") {
             val access = call.requireHousehold(database, web, write = true)
             val id = call.resourceId()
-            val draft = call.receive<MemberDraft>().validated()
-            val updated = database.query {
-                Members.update({ (Members.id eq id) and (Members.householdId eq access.householdId) }) {
+            val edit = call.receive<MemberEdit>()
+            val draft = MemberDraft(edit.name, edit.role).validated()
+            database.query {
+                val scope = (Members.id eq id) and (Members.householdId eq access.householdId)
+                val seen = (Members.name eq edit.previous.name) and (Members.role eq edit.previous.role)
+                val updated = Members.update({ scope and seen }) {
                     it[name] = draft.name
                     it[role] = draft.role
                 }
+                if (updated == 0) {
+                    if (Members.select(Members.id).where { scope }.empty()) missing("Member")
+                    throw ApiError(HttpStatusCode.Conflict, "This member changed on another device. Reload the member.")
+                }
             }
-            if (updated == 0) missing("Member")
             call.respond(Member(id, draft.name, draft.role))
         }
     }
