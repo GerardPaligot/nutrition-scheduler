@@ -39,7 +39,14 @@ internal data class AddedItem(
 private data class NewItemDraft(val start: String, val end: String, val name: String, val amount: Amount?, val section: String?)
 
 @Serializable
-private data class ItemDraft(val name: String, val amount: Amount?, val section: String?, val version: Long)
+private data class ItemDraft(
+    val name: String,
+    val amount: Amount?,
+    val section: String?,
+    // Saving a section can rename it. Without a change, an outdated form must not bring back an earlier spelling.
+    val sectionChanged: Boolean,
+    val version: Long,
+)
 
 @Serializable
 private data class ItemTickDraft(val ticked: Boolean)
@@ -107,12 +114,12 @@ internal fun Route.shoppingItemRoutes(database: Database, web: WebAccess, calend
             val input = itemInput(draft.name, draft.amount, draft.section)
             val item = database.query {
                 val scope = itemScope(access.householdId, id)
-                val section = input.section?.let { sectionId(access.householdId, it) }
+                val section = if (draft.sectionChanged) input.section?.let { sectionId(access.householdId, it) } else null
                 val changed = ShoppingListItems.update({ scope and (ShoppingListItems.version eq draft.version) }) {
                     it[name] = input.name
                     it[quantity] = input.quantity
                     it[unit] = input.unit
-                    it[ShoppingListItems.sectionId] = section
+                    if (draft.sectionChanged) it[ShoppingListItems.sectionId] = section
                     it[version] = draft.version + 1
                 }
                 if (changed == 0) refuseItemWrite(scope)

@@ -452,6 +452,54 @@ test('a tick that the connection loses is reported and not shown as saved', asyn
   await expect(box).toBeChecked();
 });
 
+test('a tick of an added item that the connection loses is reported', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const soap = `Dish soap ${Date.now()}`;
+  await page.goto('/#shopping/2027-08-23/2027-08-29');
+  await page.getByRole('button', { name: 'Add item' }).click();
+  await saveItem(page, { name: soap });
+  await page.route('**/api/shopping/items/*/tick', (route) => route.abort());
+  await tickBox(page, soap).click();
+  await expect(shoppingLine(page, soap).getByRole('alert')).toContainText('The server is unavailable.');
+  await expect(tickBox(page, soap)).not.toBeChecked();
+  await page.unroute('**/api/shopping/items/*/tick');
+  await tickBox(page, soap).click();
+  await expect(tickBox(page, soap)).toBeChecked();
+  await expect(shoppingLine(page, soap).getByRole('alert')).toBeHidden();
+});
+
+test('open forms follow a section that the other parent changes', async ({ page, browser, baseURL }) => {
+  await pairDevice(page);
+  const { pasta } = await planPasta(await shoppingSession(page, baseURL!), '2027-08-30');
+  const partner = await browser.newPage({ baseURL });
+  await pairDevice(partner);
+  for (const parent of [page, partner]) await parent.goto('/#shopping/2027-08-30/2027-09-05');
+  const line = shoppingLine(page, pasta);
+  const form = await openForm(line);
+  await form.getByLabel('Quantity at home').fill('300');
+
+  // The row moves to another group, but keeps what was typed.
+  await saveSection(page, pasta, `Dry ${pasta}`);
+  await expect(sectionGroup(page, `Dry ${pasta}`)).toContainText(pasta);
+  await expect(form.getByLabel('Quantity at home')).toHaveValue('300');
+
+  await line.getByRole('button', { name: 'Section' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Store section' });
+  await expect(dialog.getByLabel('Section')).toHaveValue(`Dry ${pasta}`);
+  await returnTo(partner);
+  await saveSection(partner, pasta, `Pantry ${pasta}`);
+  await returnTo(page);
+  await expect(dialog.getByLabel('Section')).toHaveValue(`Pantry ${pasta}`);
+  await dialog.getByRole('button', { name: 'Save section' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(sectionGroup(page, `Pantry ${pasta}`)).toContainText(pasta);
+
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expectLine(line, '800 g', '300 g', '500 g');
+  await expect(form).toBeHidden();
+  await partner.close();
+});
+
 test('a saved tick shows before a slow refresh of the list ends', async ({ page, baseURL }) => {
   await pairDevice(page);
   const { pasta, onion } = await planPasta(await shoppingSession(page, baseURL!), '2027-08-16');
@@ -462,6 +510,9 @@ test('a saved tick shows before a slow refresh of the list ends', async ({ page,
     await tickBox(page, name).click();
     await expect(tickBox(page, name)).toBeChecked();
   }
+  // A mistaken tick can be undone at once.
+  await tickBox(page, pasta).click();
+  await expect(tickBox(page, pasta)).not.toBeChecked();
 });
 
 test('an added item is edited, ticked, and removed, and the plan does not change it', async ({ page, browser, baseURL }) => {

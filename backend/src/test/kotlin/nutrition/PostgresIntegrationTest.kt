@@ -610,7 +610,7 @@ class PostgresIntegrationTest {
         testApplication {
             application { module(database, WebAccess(origin)) }
             val parent = device(database, "Main household")
-            parent.planShopping("2030-01-21")
+            val batch = parent.planShopping("2030-01-21")
             val week = ShoppingWeek("2030-01-21", "2030-01-27")
             suspend fun atHome(quantity: String): JsonObject {
                 val line = parent.line(week, "Pasta MASS")
@@ -620,9 +620,20 @@ class PostgresIntegrationTest {
                 return saved.jsonObject().also { assertEquals(it, parent.line(week, "Pasta MASS")) }
             }
             parent.tick(week, atHome("300"))
-            assertTrue(atHome("400").flag("ticked"))
             assertTrue(atHome("300").flag("ticked"))
-            assertFalse(atHome("299").flag("ticked"))
+            assertTrue(atHome("400").flag("ticked"))
+            assertFalse(atHome("399").flag("ticked"))
+            assertTrue(atHome("400").flag("ticked"))
+
+            // The pasta that was bought is now at home, so the tick does not cover it a second time.
+            val credited = parent.send(HttpMethod.Post, "/api/shopping/have-enough", JsonObject(
+                lineRequest(week, parent.line(week, "Pasta MASS")) + ("required" to amount("800", "G"))).toString()).jsonObject()
+            assertTrue(credited.flag("ticked"))
+            assertEquals(HttpStatusCode.OK, parent.send(HttpMethod.Put, "/api/batches/$batch",
+                """{"cookDate":"2030-01-21","fixedYield":15,"version":1}""").status)
+            val grown = parent.line(week, "Pasta MASS")
+            assertEquals(amount("200", "G"), grown.getValue("toBuy"))
+            assertFalse(grown.flag("ticked"))
         }
     }
 
@@ -661,11 +672,12 @@ class PostgresIntegrationTest {
             val partner = device(database, "Main household")
             val foreign = device(database, "Other household")
             val week = ShoppingWeek("2030-01-21", "2030-01-27")
-            suspend fun edit(device: Device, item: JsonObject, name: String, amount: JsonObject?, section: String? = null) =
+            suspend fun edit(device: Device, item: JsonObject, name: String, amount: JsonObject?, section: String? = null, sectionChanged: Boolean = true) =
                 device.send(HttpMethod.Put, "/api/shopping/items/${item["id"]}", buildJsonObject {
                     put("name", name)
                     put("amount", amount ?: JsonNull)
                     put("section", section)
+                    put("sectionChanged", sectionChanged)
                     put("version", item.getValue("version"))
                 }.toString())
             suspend fun tick(device: Device, item: JsonObject, ticked: Boolean) =
@@ -732,6 +744,13 @@ class PostgresIntegrationTest {
             assertEquals(HttpStatusCode.NotFound, edit(parent, oatMilk, "Milk", null).status)
             assertEquals(HttpStatusCode.NotFound, tick(parent, oatMilk, true).status)
             assertEquals(HttpStatusCode.NotFound, remove(parent, oatMilk).status)
+
+            // Another device corrects the spelling. A form with the old one renames the section only if the parent changed it.
+            val butter = parent.addItem(week, "Butter", section = "DAIRY").jsonObject()
+            assertEquals("Dairy", partner.addItem(week, "Cream", section = "Dairy").jsonObject().text("section"))
+            val salted = edit(parent, butter, "Salted butter", null, "DAIRY", sectionChanged = false).jsonObject()
+            assertEquals(listOf("Salted butter", "Dairy"), listOf(salted.text("name"), salted.text("section")))
+            assertEquals("dairy", edit(parent, salted, "Butter", null, "dairy").jsonObject().text("section"))
         }
     }
 

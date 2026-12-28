@@ -1,11 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type Ref, type RefObject } from 'react';
+import { useRef, type Ref, type RefObject } from 'react';
 import { Form, TextInput } from '../components/fields';
 import { Popup } from '../components/Popup';
 import { Button, Message } from '../components/ui';
 import { useSave } from '../data';
 import { errorMessage, isOutdated } from '../scripts/api';
-import { sectionRequest, type ShoppingLine } from '../scripts/shopping-model';
+import { sectionRequest, type ShoppingLine, type ShoppingList } from '../scripts/shopping-model';
+import { useDraft } from '../useDraft';
 
 /** `opening` counts the times the dialog opened, so that each one starts with a new form. */
 export interface OpenedSection { opening: number; line: ShoppingLine }
@@ -13,9 +14,11 @@ export interface OpenedSection { opening: number; line: ShoppingLine }
 /** Two lines can have the same ingredient, so the ID also has the measurement family. */
 export const sectionButtonId = ({ ingredientId, family }: ShoppingLine) => `section-${ingredientId}-${family}`;
 
-export function SectionDialog({ open, opened, sections, onClose }: {
-  open: boolean; opened: OpenedSection; sections: string[]; onClose(): void;
+export function SectionDialog({ open, opened, list, onClose }: {
+  open: boolean; opened: OpenedSection; list: ShoppingList; onClose(): void;
 }) {
+  // Follow a refresh of the list. An ingredient that left the list keeps its last known section.
+  const line = list.ingredients.find(({ ingredientId }) => ingredientId === opened.line.ingredientId) ?? opened.line;
   const save = useSave<{ section: string | null }>('shopping');
   const start = useRef<HTMLInputElement>(null);
 
@@ -30,7 +33,7 @@ export function SectionDialog({ open, opened, sections, onClose }: {
       // The row can be in another group now, so its button is a new element.
       initialFocus={start} finalFocus={() => document.getElementById(sectionButtonId(opened.line))}
     >
-      <SectionForm key={opened.opening} {...{ open, sections, save, start }} line={opened.line} onClose={close} />
+      <SectionForm key={opened.opening} {...{ open, line, save, start }} sections={list.sections} onClose={close} />
     </Popup>
   );
 }
@@ -40,12 +43,14 @@ function SectionForm({ open, line, sections, save, start, onClose }: {
   start: RefObject<HTMLInputElement | null>; onClose(): void;
 }) {
   const client = useQueryClient();
-  const [section, setSection] = useState(line.section ?? '');
+  const draft = useDraft({ section: line.section ?? '' });
   const pending = save.isPending;
 
   function write() {
     // The form still takes clicks while the dialog fades out.
-    if (open) save.mutate({ path: `/ingredients/${line.ingredientId}/section`, method: 'PUT', body: sectionRequest(section) }, { onSuccess: onClose });
+    if (!open) return;
+    if (!draft.edited) return onClose();
+    save.mutate({ path: `/ingredients/${line.ingredientId}/section`, method: 'PUT', body: sectionRequest(draft.value.section) }, { onSuccess: onClose });
   }
 
   async function reload() {
@@ -60,7 +65,7 @@ function SectionForm({ open, line, sections, save, start, onClose }: {
           <p className="font-medium wrap-anywhere">{line.name}</p>
           <p className="text-sm text-muted">Every list uses this section. Leave it empty for no section.</p>
         </div>
-        <SectionInput ref={start} sections={sections} value={section} onChange={setSection} />
+        <SectionInput ref={start} sections={sections} value={draft.value.section} onChange={(section) => draft.change(() => ({ section }))} />
       </div>
       <div className="grid gap-3 border-t border-line px-5 py-3">
         <Message role="alert">{save.isError && errorMessage(save.error)}</Message>

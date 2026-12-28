@@ -72,29 +72,28 @@ export function withSaved(list: ShoppingList, { start, end }: ShoppingRange, sav
   return { ...list, ingredients: replace(list.ingredients), items: replace(list.items) };
 }
 
-/** The server refuses a tick when `toBuy` is no longer the quantity to buy. */
-export function tickRequest({ start, end }: ShoppingRange, { ingredientId, family, toBuy }: ShoppingLine, ticked: boolean) {
-  return { start, end, ingredientId, family, ticked, toBuy };
-}
-
-export interface ItemForm { name: string; quantity: string; unit: IngredientUnit; section: string; version?: number }
+/** `savedSection` is the section that the form started from. */
+export interface ItemForm { name: string; quantity: string; unit: IngredientUnit; section: string; savedSection: string; version?: number }
 
 export function itemForm(item?: AddedItem): ItemForm {
   return {
     name: item?.name ?? '', quantity: item?.amount?.quantity ?? '', unit: item?.amount?.unit ?? 'COUNT',
-    section: item?.section ?? '', version: item?.version,
+    section: item?.section ?? '', savedSection: item?.section ?? '', version: item?.version,
   };
 }
 
 /** A new item needs the range of its list. A saved one needs the version that the form started from. */
-export function itemRequest({ name, quantity, unit, section, version }: ItemForm, { start, end }: ShoppingRange) {
+export function itemRequest({ name, quantity, unit, section, savedSection, version }: ItemForm, { start, end }: ShoppingRange) {
   const amount = quantity.trim() ? { quantity: decimalText(quantity), unit } : null;
-  return { name: name.trim(), amount, ...sectionRequest(section), ...(version === undefined ? { start, end } : { version }) };
+  const target = version === undefined ? { start, end } : { version, sectionChanged: section.trim() !== savedSection };
+  return { name: name.trim(), amount, ...sectionRequest(section), ...target };
 }
 
 export function sectionRequest(section: string) {
   return { section: section.trim() || null };
 }
+
+export type AtHomeForm = ReturnType<typeof atHomeForm>;
 
 export function atHomeForm({ atHome, required, version }: ShoppingLine) {
   return { quantity: atHome?.quantity ?? '', unit: atHome?.unit ?? required.unit, version };

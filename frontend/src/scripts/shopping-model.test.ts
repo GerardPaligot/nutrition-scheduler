@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   atHomeForm, itemForm, itemLabel, itemRequest, lineLabel, sectionGroups, sectionRequest, shoppingEndpoint, shoppingRangeProblem,
-  shoppingRoute, tickRequest, unitOptions, withSaved, type AddedItem, type ShoppingLine, type ShoppingList,
+  shoppingRoute, unitOptions, withSaved, type AddedItem, type ShoppingLine, type ShoppingList,
 } from './shopping-model';
 
 test('a range across New Year stays the same when reopened', () => {
@@ -58,12 +58,6 @@ test('ingredients and added items share the groups, sorted by name, with no sect
   expect(sectionGroups({ ingredients: [], items: [] })).toEqual([]);
 });
 
-test('a tick sends the quantity to buy that the parent saw', () => {
-  expect(tickRequest({ start: '2026-11-30', end: '2026-12-06' }, pasta, true)).toEqual({
-    start: '2026-11-30', end: '2026-12-06', ingredientId: 1, family: 'MASS', ticked: true, toBuy: { quantity: '700', unit: 'G' },
-  });
-});
-
 test('a saved entry replaces only itself, and only in its own date range', () => {
   const range = { start: '2026-11-30', end: '2026-12-06' };
   const count: ShoppingLine = { ...pasta, family: 'COUNT' };
@@ -80,6 +74,7 @@ test('a new item names its list, and an edited one keeps the version of its form
   expect(itemRequest(typed, range)).toEqual({ name: 'Dish soap', amount: null, section: null, ...range });
   expect(itemRequest({ ...typed, quantity: ' ,5', unit: 'KG', section: ' Cleaning ' }, range))
     .toEqual({ name: 'Dish soap', amount: { quantity: '0.5', unit: 'KG' }, section: 'Cleaning', ...range });
-  expect(itemRequest(itemForm(milk), range)).toEqual({ name: 'Milk', amount: { quantity: '1.5', unit: 'L' }, section: 'Dairy', version: 3 });
+  expect(itemRequest(itemForm(milk), range)).toEqual({ name: 'Milk', amount: { quantity: '1.5', unit: 'L' }, section: 'Dairy', version: 3, sectionChanged: false });
+  expect(itemRequest({ ...itemForm(milk), section: 'dairy' }, range)).toMatchObject({ section: 'dairy', sectionChanged: true });
   expect(sectionRequest('  ')).toEqual({ section: null });
 });

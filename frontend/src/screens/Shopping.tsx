@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, RefreshCw } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { CheckInput, Choice, DateInput, Form, TextInput } from '../components/fields';
 import { Loaded } from '../components/Loaded';
 import { Button, Empty, LinkButton, Message, Panel, Status } from '../components/ui';
@@ -11,10 +12,10 @@ import { cookingRoute, portionLabel } from '../scripts/batch-model';
 import { dayLabel, mealSlots, weekRoute } from '../scripts/planner-model';
 import { decimalText, formatQuantity, type IngredientUnit } from '../scripts/recipe-model';
 import {
-  atHomeForm, isIngredient, itemLabel, lineLabel, sectionGroups, shoppingRangeProblem, shoppingRoute, tickRequest, unitOptions, withSaved,
-  type AddedItem, type ListEntry, type ShoppingLine, type ShoppingList, type ShoppingRange,
+  atHomeForm, isIngredient, itemLabel, lineLabel, sectionGroups, shoppingRangeProblem, shoppingRoute, unitOptions, withSaved,
+  type AddedItem, type AtHomeForm, type ListEntry, type ShoppingLine, type ShoppingList, type ShoppingRange,
 } from '../scripts/shopping-model';
-import { useDraft } from '../useDraft';
+import { useDraft, type Draft } from '../useDraft';
 import { addItemId, editItemId, ItemDialog, type OpenedItem } from './ItemDialog';
 import { sectionButtonId, SectionDialog, type OpenedSection } from './SectionDialog';
 
@@ -53,8 +54,15 @@ export function Shopping({ path }: { path: string }) {
   );
 }
 
+/** The open forms for quantities at home, by row. A form without input is null and follows the server. */
+type AtHomeForms = Record<string, AtHomeForm | null | undefined>;
+
+const noForms: AtHomeForms = {};
+const lineKey = ({ ingredientId, family }: ShoppingLine) => `${ingredientId}-${family}`;
+
 function Results({ list }: { list: ShoppingList }) {
-  // The dialogs are here and not in a row, because a new section moves the row to another group.
+  // The dialogs and the input of the rows are here, because a new section moves a row to another group and mounts it again.
+  const forms = useDraft(noForms);
   const [item, setItem] = useState<OpenedItem & { open: boolean }>();
   const [section, setSection] = useState<OpenedSection & { open: boolean }>();
   const editItem = (edited?: AddedItem) => setItem((previous) => ({ open: true, opening: (previous?.opening ?? 0) + 1, item: edited }));
@@ -68,13 +76,13 @@ function Results({ list }: { list: ShoppingList }) {
         {groups.map(({ section, entries }) => (
           <SectionGroup key={section ?? ''} title={section ?? 'No section'}>
             {entries.map((entry) => isIngredient(entry)
-              ? <IngredientItem key={`${entry.ingredientId}-${entry.family}`} line={entry} list={list} onEditSection={() => editSection(entry)} />
+              ? <IngredientItem key={lineKey(entry)} line={entry} list={list} forms={forms} onEditSection={() => editSection(entry)} />
               : <ExtraItem key={entry.id} item={entry} list={list} onEdit={() => editItem(entry)} />)}
           </SectionGroup>
         ))}
       </Panel>
       {item && <ItemDialog open={item.open} opened={item} list={list} onClose={() => setItem({ ...item, open: false })} />}
-      {section && <SectionDialog open={section.open} opened={section} sections={list.sections} onClose={() => setSection({ ...section, open: false })} />}
+      {section && <SectionDialog open={section.open} opened={section} list={list} onClose={() => setSection({ ...section, open: false })} />}
       {notes && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
           {list.unbatchedMeals.length > 0 && (
@@ -167,20 +175,31 @@ function ExtraItem({ item, list, onEdit }: { item: AddedItem; list: ShoppingList
   );
 }
 
-function IngredientItem({ line, list, onEditSection }: { line: ShoppingLine; list: ShoppingList; onEditSection(): void }) {
+function IngredientItem({ line, list, forms, onEditSection }: {
+  line: ShoppingLine; list: ShoppingList; forms: Draft<AtHomeForms>; onEditSection(): void;
+}) {
   const client = useQueryClient();
   const editButton = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const draft = useDraft(atHomeForm(line));
+  const quantityInput = useRef<HTMLInputElement>(null);
+  const key = lineKey(line);
+  const input = forms.value[key];
+  const open = input !== undefined;
+  const form = input ?? atHomeForm(line);
+  const setInput = (next: AtHomeForm | null | undefined) => forms.change(() => ({ [key]: next }));
   const save = useEntrySave<ShoppingLine>(list);
   const { start, end } = list;
   const { ingredientId, family } = line;
   const label = lineLabel(line);
 
+  /** Not with `autoFocus`, which would take the focus again when the row moves. */
+  function openForm() {
+    flushSync(() => setInput(null));
+    quantityInput.current?.focus();
+  }
+
   function close() {
-    draft.reset();
+    setInput(undefined);
     save.reset();
-    setOpen(false);
   }
 
   function closeForm() {
@@ -189,7 +208,7 @@ function IngredientItem({ line, list, onEditSection }: { line: ShoppingLine; lis
   }
 
   function saveAtHome(quantity: string | null) {
-    const { unit, version } = draft.value;
+    const { unit, version } = form;
     const atHome = quantity === null ? null : { quantity: decimalText(quantity), unit };
     save.mutate({ path: '/shopping/at-home', method: 'PUT', body: { start, end, ingredientId, family, version, atHome } }, { onSuccess: closeForm });
   }
@@ -200,12 +219,12 @@ function IngredientItem({ line, list, onEditSection }: { line: ShoppingLine; lis
   }
 
   function tick(ticked: boolean) {
-    if (!save.isPending) save.mutate({ path: '/shopping/tick', method: 'PUT', body: tickRequest(list, line, ticked) });
+    if (!save.isPending) save.mutate({ path: '/shopping/tick', method: 'PUT', body: { start, end, ingredientId, family, ticked, toBuy: line.toBuy } });
   }
 
   async function reload() {
     await client.invalidateQueries({ queryKey: ['shopping'] });
-    draft.reset();
+    if (open) setInput(null);
     save.reset();
     editButton.current?.focus();
   }
@@ -222,7 +241,7 @@ function IngredientItem({ line, list, onEditSection }: { line: ShoppingLine; lis
         <div className="flex flex-wrap gap-2 @lg:col-start-2 @lg:row-start-1 @[52rem]:col-start-3">
           <Button
             ref={editButton} aria-expanded={open} aria-label={`Edit what is at home: ${label}`} disabled={save.isPending}
-            onClick={open ? closeForm : () => setOpen(true)}
+            onClick={open ? closeForm : openForm}
           >Edit</Button>
           <Button aria-label={`Have enough: ${label}`} disabled={save.isPending || line.toBuy.quantity === '0'} onClick={haveEnough}>Have enough</Button>
           <Button id={sectionButtonId(line)} aria-label={`Section: ${label}`} disabled={save.isPending} onClick={onEditSection}>Section</Button>
@@ -231,15 +250,15 @@ function IngredientItem({ line, list, onEditSection }: { line: ShoppingLine; lis
       {open && (
         <Form
           aria-label={`At home: ${label}`} pending={save.isPending} className="grid gap-3"
-          onSave={() => draft.edited ? saveAtHome(draft.value.quantity) : closeForm()}
+          onSave={() => input ? saveAtHome(form.quantity) : closeForm()}
         >
           <div className="grid grid-cols-[minmax(0,1fr)_6rem] items-end gap-3 @xl:grid-cols-[12rem_6rem]">
             <TextInput
-              label="Quantity at home" inputMode="decimal" autoComplete="off" autoFocus value={draft.value.quantity}
-              onChange={(event) => draft.change(() => ({ quantity: event.target.value }))}
+              ref={quantityInput} label="Quantity at home" inputMode="decimal" autoComplete="off" value={form.quantity}
+              onChange={(event) => setInput({ ...form, quantity: event.target.value })}
             />
             {family !== 'COUNT' && (
-              <Choice label="Unit" options={unitOptions(family)} value={draft.value.unit} onChange={(unit) => draft.change(() => ({ unit: unit as IngredientUnit }))} />
+              <Choice label="Unit" options={unitOptions(family)} value={form.unit} onChange={(unit) => setInput({ ...form, unit: unit as IngredientUnit })} />
             )}
           </div>
           <div className="flex flex-wrap gap-2">

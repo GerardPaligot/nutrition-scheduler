@@ -201,7 +201,20 @@ private suspend fun Database.saveAtHome(
     }
     val entry = AtHomeEntry(atHome(line, total), version + 1)
     writeAtHome(household, range, key, entry)
-    total.line(key, entry, bought)
+    // What was bought can now count as at home. A tick that stays covers only what is still to buy, so that later demand removes it.
+    total.line(key, entry, bought).also { if (it.ticked) writeTick(household, range, key, total.toBuy(entry)) }
+}
+
+private fun writeTick(household: Long, range: ShoppingRange, key: IngredientKey, toBuy: ExactQuantity) {
+    val list = savedList(household, range)
+    ShoppingListTicks.upsert {
+        it[householdId] = household
+        it[listId] = list
+        it[ingredientId] = key.ingredientId
+        it[family] = key.family
+        it[numerator] = toBuy.numerator.toBigDecimal()
+        it[denominator] = toBuy.denominator.toBigDecimal()
+    }
 }
 
 /** Ticks or unticks a line, and returns it. [seen] is the quantity to buy on the screen of the parent. */
@@ -221,16 +234,7 @@ private suspend fun Database.saveTick(
         }
     } else if (!line.ticked) {
         // A line that is already ticked keeps its larger quantity, because the parent did buy that much.
-        val toBuy = total.toBuy(entry)
-        val list = savedList(household, range)
-        ShoppingListTicks.upsert {
-            it[householdId] = household
-            it[listId] = list
-            it[ingredientId] = key.ingredientId
-            it[family] = key.family
-            it[numerator] = toBuy.numerator.toBigDecimal()
-            it[denominator] = toBuy.denominator.toBigDecimal()
-        }
+        writeTick(household, range, key, total.toBuy(entry))
     }
     line.copy(ticked = ticked)
 }

@@ -84,7 +84,7 @@ const affected = {
 /**
  * Sends a change, then refreshes what it affects on screen.
  * `isPending` lasts until the refresh ends. Pass what to do next to `mutate`: it does not run once the user has left the screen.
- * `onSaved` can show the answer before the refresh. A later save cancels a refresh that has not ended.
+ * With `onSaved`, which puts the answer on screen, `isPending` ends before the refresh. A later save cancels a refresh that has not ended.
  */
 export function useSave<Saved = void>(change: keyof typeof affected, onSaved?: (saved: Saved, client: QueryClient) => void) {
   const { csrfToken } = useSession();
@@ -93,7 +93,8 @@ export function useSave<Saved = void>(change: keyof typeof affected, onSaved?: (
     mutationFn: ({ path, method, body }: Write) => api<Saved>(path, method, body, csrfToken),
     onSuccess: (saved) => {
       onSaved?.(saved, client);
-      return client.invalidateQueries({ predicate: ({ queryKey }) => affected[change].includes(String(queryKey[0])) });
+      const refresh = client.invalidateQueries({ predicate: ({ queryKey }) => affected[change].includes(String(queryKey[0])) });
+      return onSaved ? undefined : refresh;
     },
   });
 }
