@@ -7,7 +7,8 @@ test('show an empty week and navigate across New Year on desktop and mobile', as
     await pairDevice(page);
     await page.getByRole('link', { name: 'Planner', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Weekly plan' })).toBeVisible();
-    await page.goto('/#planner/2026-12-28');
+    // Tests that plan meals around today would fill a nearer week.
+    await page.goto('/#planner/2037-12-28');
     await expect(page.getByRole('heading', { name: 'Monday, Dec 28' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Sunday, Jan 3' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Lunch', exact: true })).toHaveCount(7);

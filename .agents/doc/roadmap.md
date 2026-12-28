@@ -19,7 +19,8 @@ The steps follow the [implementation sequence](../../PROJECT_SCOPE.md#implementa
 ## Other delivered work
 
 - **Cooking mode** ([issue 26](https://github.com/GerardPaligot/nutrition-scheduler/issues/26)) shows a planned batch step by step, with its quantities already scaled. The [cooking mode rules](../../PROJECT_SCOPE.md#cooking-mode) define it.
-- **Copying an earlier week** ([issue 23](https://github.com/GerardPaligot/nutrition-scheduler/issues/23)) starts a week from the meals of an earlier one. The [copy rules](../../PROJECT_SCOPE.md#copy-an-earlier-week) define it. Cooked batches now record their source recipe, which [issue 24](https://github.com/GerardPaligot/nutrition-scheduler/issues/24) needs.
+- **Copying an earlier week** ([issue 23](https://github.com/GerardPaligot/nutrition-scheduler/issues/23)) starts a week from the meals of an earlier one. The [copy rules](../../PROJECT_SCOPE.md#copy-an-earlier-week) define it. Cooked batches now record their source recipe, which the list of recipes not eaten lately also uses.
+- **Recipes not eaten lately** ([issue 24](https://github.com/GerardPaligot/nutrition-scheduler/issues/24)) helps a parent choose a meal from the household's own recipes. The [list rules](../../PROJECT_SCOPE.md#recipes-not-eaten-lately) define it.
 - **Shopping in the store** ([issue 22](https://github.com/GerardPaligot/nutrition-scheduler/issues/22)) adds ticks, added items, and store sections to the shopping list. The [rules for shopping in the store](../../PROJECT_SCOPE.md#shopping-in-the-store) define it.
 
 ## Next product step

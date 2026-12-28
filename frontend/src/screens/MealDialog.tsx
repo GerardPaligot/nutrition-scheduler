@@ -11,8 +11,10 @@ import {
   dayLabel, groupDinerIds, mealProblem, mealSlots, newBatch, noBatch, plannedPortions, toMealRequest,
   type DinerGroup, type MealAssignment, type MealForm, type MealSlot, type PlannedWeek,
 } from '../scripts/planner-model';
+import type { RecipeUse } from '../scripts/history-model';
 import type { RecipeSummary } from '../scripts/recipe-model';
 import { useDraft } from '../useDraft';
+import { RecipeHistoryButton } from './RecipeHistoryDialog';
 
 /** `opening` counts the times the dialog opened, so that each one starts with a new form. */
 export interface OpenedMeal { opening: number; date: string; slot: MealSlot; meal?: MealAssignment }
@@ -69,14 +71,20 @@ function MealEditor(props: EditorProps) {
   const recipes = useQuery(queries.recipes);
   const members = useQuery(queries.members);
   const batches = useQuery(queries.batches);
+  // The list can have a recipe that another device added after `recipes` was loaded.
+  const [listed, setListed] = useState<RecipeUse>();
   if (recipes.data && members.data && batches.data) {
-    const choices = { recipes: recipes.data, members: members.data, batches: batches.data };
+    const known = !listed || recipes.data.some((recipe) => recipe.id === listed.id);
+    const choices = { recipes: known ? recipes.data : [...recipes.data, listed], members: members.data, batches: batches.data };
     const empty = !choices.members.length || (!choices.recipes.length && !batchChoices(choices.batches, 0, props.meal?.batchId).length);
-    if (!empty) return <MealFields {...props} {...choices} />;
+    if (!empty) return <MealFields {...props} {...choices} listed={listed} onListed={setListed} />;
     return (
       <div className="grid gap-4 p-5">
         <Message role="alert">Add at least one diner and a recipe or cooked batch before planning a meal.</Message>
-        <Button className="justify-self-start" onClick={props.onCancel}>Cancel</Button>
+        <div className="flex flex-wrap gap-2">
+          {!choices.recipes.length && <RecipeHistoryButton onChoose={setListed} />}
+          <Button onClick={props.onCancel}>Cancel</Button>
+        </div>
       </div>
     );
   }
@@ -92,10 +100,10 @@ function MealEditor(props: EditorProps) {
   );
 }
 
-function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, members, batches }:
-  EditorProps & { recipes: RecipeSummary[]; members: HouseholdMember[]; batches: Batch[] }) {
+function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, listed, onListed, members, batches }:
+  EditorProps & { recipes: Pick<RecipeSummary, 'id' | 'name'>[]; listed?: RecipeUse; onListed(recipe: RecipeUse): void; members: HouseholdMember[]; batches: Batch[] }) {
   const client = useQueryClient();
-  const recipeId = meal?.recipeId ?? batches.find((batch) => batch.id === meal?.batchId)?.recipeId;
+  const recipeId = meal?.recipeId ?? batches.find((batch) => batch.id === meal?.batchId)?.recipeId ?? listed?.id;
   const draft = useDraft<MealForm>({
     date: meal?.date ?? date,
     slot: meal?.slot ?? slot,
@@ -154,10 +162,13 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
           <Choice label="Meal slot" options={slots} value={form.slot} onChange={(next) => change({ slot: next as MealSlot })} />
         </div>
         {!usesCookedBatch && (
-          <Choice
-            label="Recipe" placeholder="Choose a recipe" triggerRef={start} value={form.recipe} onChange={chooseRecipe}
-            options={recipes.map((recipe) => ({ value: String(recipe.id), label: recipe.name }))}
-          />
+          <div className="grid min-w-0 gap-2">
+            <Choice
+              label="Recipe" placeholder="Choose a recipe" triggerRef={start} value={form.recipe} onChange={chooseRecipe}
+              options={recipes.map((recipe) => ({ value: String(recipe.id), label: recipe.name }))}
+            />
+            <RecipeHistoryButton disabled={pending} onChoose={(recipe) => { onListed(recipe); chooseRecipe(String(recipe.id)); }} />
+          </div>
         )}
         <Choice
           label="Cooking batch" triggerRef={usesCookedBatch ? start : undefined} options={batchOptions(form.recipe)}
