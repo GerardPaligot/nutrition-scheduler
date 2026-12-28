@@ -11,7 +11,7 @@ import org.jetbrains.exposed.v1.javatime.date
 import org.jetbrains.exposed.v1.jdbc.*
 import java.time.LocalDate
 
-private object ShoppingLists : Table("shopping_lists") {
+internal object ShoppingLists : Table("shopping_lists") {
     val id = long("id").autoIncrement()
     val householdId = reference("household_id", Households.id)
     val startDate = date("start_date")
@@ -29,6 +29,16 @@ private object ShoppingListAtHome : Table("shopping_list_at_home") {
     val denominator = decimal("denominator", 1_000, 0).nullable()
     val unit = enumerationByName<IngredientUnit>("unit", 5).nullable()
     val version = long("version").default(1)
+    override val primaryKey = PrimaryKey(listId, ingredientId, family)
+}
+
+private object ShoppingListTicks : Table("shopping_list_ticks") {
+    val householdId = reference("household_id", Households.id)
+    val listId = reference("list_id", ShoppingLists.id)
+    val ingredientId = reference("ingredient_id", Ingredients.id)
+    val family = enumerationByName<MeasurementFamily>("family", 6)
+    val numerator = decimal("numerator", 1_000, 0)
+    val denominator = decimal("denominator", 1_000, 0)
     override val primaryKey = PrimaryKey(listId, ingredientId, family)
 }
 
@@ -78,6 +88,8 @@ private data class ShoppingList(
     val start: String,
     val end: String,
     val ingredients: List<ShoppingLine>,
+    val items: List<AddedItem>,
+    val sections: List<String>,
     val batches: List<ShoppingBatch>,
     val unbatchedMeals: List<UnbatchedMeal>,
 )
@@ -103,6 +115,16 @@ private data class HaveEnoughDraft(
     val required: Amount,
 )
 
+@Serializable
+private data class TickDraft(
+    val start: String,
+    val end: String,
+    val ingredientId: Long,
+    val family: MeasurementFamily,
+    val ticked: Boolean,
+    val toBuy: Amount,
+)
+
 internal fun atHomeQuantity(amount: Amount, family: MeasurementFamily): MeasuredQuantity {
     if (!quantityPattern.matches(amount.quantity)) {
         invalid("Enter zero or a positive number, with up to nine digits and six decimal places.")
@@ -114,7 +136,11 @@ internal fun atHomeQuantity(amount: Amount, family: MeasurementFamily): Measured
 private fun requiredTotals(household: Long, batches: List<ShoppingBatch>) =
     ingredientTotals(batches, shoppingRecipes(household, batches.map { it.recipeId }.toSet()))
 
-private fun listScope(household: Long, range: ShoppingRange) = (ShoppingLists.householdId eq household) and
+private fun requiredTotal(household: Long, range: ShoppingRange, key: IngredientKey) =
+    requiredTotals(household, shoppingInputs(household, range).batches)[key]
+        ?: throw ApiError(HttpStatusCode.NotFound, "This ingredient is no longer on the shopping list. Reload the list.")
+
+internal fun listScope(household: Long, range: ShoppingRange) = (ShoppingLists.householdId eq household) and
     (ShoppingLists.startDate eq range.start) and (ShoppingLists.endDate eq range.end)
 
 private fun atHomeEntries(household: Long, range: ShoppingRange): Map<IngredientKey, AtHomeEntry> =
@@ -126,13 +152,26 @@ private fun atHomeEntries(household: Long, range: ShoppingRange): Map<Ingredient
             AtHomeEntry(quantity, it[ShoppingListAtHome.version])
     }
 
-private fun writeAtHome(household: Long, range: ShoppingRange, key: IngredientKey, entry: AtHomeEntry) {
-    val list = ShoppingLists.select(ShoppingLists.id).where { listScope(household, range) }.singleOrNull()?.get(ShoppingLists.id)
+private fun tickedQuantities(household: Long, range: ShoppingRange): Map<IngredientKey, ExactQuantity> =
+    (ShoppingLists innerJoin ShoppingListTicks).selectAll().where { listScope(household, range) }.associate {
+        IngredientKey(it[ShoppingListTicks.ingredientId], it[ShoppingListTicks.family]) to
+            ExactQuantity.saved(it[ShoppingListTicks.numerator], it[ShoppingListTicks.denominator])
+    }
+
+private fun listId(household: Long, range: ShoppingRange) =
+    ShoppingLists.select(ShoppingLists.id).where { listScope(household, range) }.singleOrNull()?.get(ShoppingLists.id)
+
+/** The ID of the list, which the first write creates. When two writes race to create it, Exposed runs the later one again. */
+internal fun savedList(household: Long, range: ShoppingRange): Long =
+    listId(household, range)
         ?: ShoppingLists.insert {
             it[householdId] = household
             it[startDate] = range.start
             it[endDate] = range.end
         }[ShoppingLists.id]
+
+private fun writeAtHome(household: Long, range: ShoppingRange, key: IngredientKey, entry: AtHomeEntry) {
+    val list = savedList(household, range)
     ShoppingListAtHome.upsert {
         it[householdId] = household
         it[listId] = list
@@ -154,15 +193,50 @@ private suspend fun Database.saveAtHome(
     household: Long, range: ShoppingRange, key: IngredientKey, version: Long, atHome: (ShoppingLine, IngredientTotal) -> MeasuredQuantity?,
 ): ShoppingLine = query {
     exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-    val total = requiredTotals(household, shoppingInputs(household, range).batches)[key]
-        ?: throw ApiError(HttpStatusCode.NotFound, "This ingredient is no longer on the shopping list. Reload the list.")
-    val line = total.line(key, atHomeEntries(household, range)[key])
+    val total = requiredTotal(household, range, key)
+    val bought = tickedQuantities(household, range)[key]
+    val line = total.line(key, atHomeEntries(household, range)[key], bought)
     if (version != line.version) {
         throw ApiError(HttpStatusCode.Conflict, "The quantity at home changed on another device. Reload the list.")
     }
     val entry = AtHomeEntry(atHome(line, total), version + 1)
     writeAtHome(household, range, key, entry)
-    total.line(key, entry)
+    // What was bought can now count as at home. A tick that stays covers only what is still to buy, so that later demand removes it.
+    total.line(key, entry, bought).also { if (it.ticked) writeTick(household, range, key, total.toBuy(entry)) }
+}
+
+private fun writeTick(household: Long, range: ShoppingRange, key: IngredientKey, toBuy: ExactQuantity) {
+    val list = savedList(household, range)
+    ShoppingListTicks.upsert {
+        it[householdId] = household
+        it[listId] = list
+        it[ingredientId] = key.ingredientId
+        it[family] = key.family
+        it[numerator] = toBuy.numerator.toBigDecimal()
+        it[denominator] = toBuy.denominator.toBigDecimal()
+    }
+}
+
+/** Ticks or unticks a line, and returns it. [seen] is the quantity to buy on the screen of the parent. */
+private suspend fun Database.saveTick(
+    household: Long, range: ShoppingRange, key: IngredientKey, ticked: Boolean, seen: Amount,
+): ShoppingLine = query {
+    exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+    val total = requiredTotal(household, range, key)
+    val entry = atHomeEntries(household, range)[key]
+    val line = total.line(key, entry, tickedQuantities(household, range)[key])
+    if (ticked && seen != line.toBuy) {
+        throw ApiError(HttpStatusCode.Conflict, "The quantity to buy changed. Reload the list.")
+    }
+    if (!ticked) {
+        listId(household, range)?.let { list ->
+            ShoppingListTicks.deleteWhere { (listId eq list) and (ingredientId eq key.ingredientId) and (family eq key.family) }
+        }
+    } else if (!line.ticked) {
+        // A line that is already ticked keeps its larger quantity, because the parent did buy that much.
+        writeTick(household, range, key, total.toBuy(entry))
+    }
+    line.copy(ticked = ticked)
 }
 
 internal fun Route.shoppingRoutes(database: Database, web: WebAccess, calendar: PlannerCalendar) {
@@ -172,8 +246,10 @@ internal fun Route.shoppingRoutes(database: Database, web: WebAccess, calendar: 
         val list = database.query {
             exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             val inputs = shoppingInputs(access.householdId, range)
-            val lines = shoppingLines(requiredTotals(access.householdId, inputs.batches), atHomeEntries(access.householdId, range))
-            ShoppingList(range.start.toString(), range.end.toString(), lines, inputs.batches, inputs.unbatchedMeals)
+            val lines = shoppingLines(requiredTotals(access.householdId, inputs.batches), atHomeEntries(access.householdId, range),
+                tickedQuantities(access.householdId, range))
+            ShoppingList(range.start.toString(), range.end.toString(), lines, addedItems(access.householdId, range),
+                sectionNames(access.householdId), inputs.batches, inputs.unbatchedMeals)
         }
         call.respond(list)
     }
@@ -197,5 +273,12 @@ internal fun Route.shoppingRoutes(database: Database, web: WebAccess, calendar: 
             MeasuredQuantity(total.quantity, line.required.unit)
         }
         call.respond(saved)
+    }
+
+    put("/shopping/tick") {
+        val access = call.requireHousehold(database, web, write = true)
+        val input = call.receive<TickDraft>()
+        val range = shoppingRange(input.start, input.end, calendar)
+        call.respond(database.saveTick(access.householdId, range, IngredientKey(input.ingredientId, input.family), input.ticked, input.toBuy))
     }
 }

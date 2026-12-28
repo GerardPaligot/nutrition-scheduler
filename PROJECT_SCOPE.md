@@ -70,6 +70,19 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - Let the user enter an amount already available or choose **Have enough**. The quantity to buy is `max(required − already available, 0)`.
 - Save these edits with the shopping list for the selected date range. Another range is another list, with its own amounts already available. If the user changes the plan and refreshes the list, keep the amount already entered and recalculate the quantity to buy. **Have enough** credits the current required quantity, so additional demand can show up on a later refresh.
 
+### Shopping in the store
+
+- A parent can tick and untick each item of the list. A ticked item stays in its place and looks different from the items that remain to buy.
+- The ticks are saved with the list for the selected date range. The other device shows them when it returns to the page or refreshes the list. The application does not poll.
+- A tick covers the quantity to buy at that moment. If the plan or the amount at home later raises the quantity to buy above it, the item is no longer ticked. A smaller or equal quantity keeps the tick. If the quantity to buy later falls back to the ticked quantity or less, the item is ticked again.
+- When a parent changes the amount at home and the item stays ticked, the tick covers the new quantity to buy. After **Have enough**, any additional demand therefore removes the tick.
+- If a tick cannot be saved, the item says so and keeps its earlier state.
+- A parent can add an item that no recipe contains, such as milk or dish soap, with an optional quantity. They can edit it, tick it, and remove it. An added item belongs to the list for its date range. Changes to the plan never remove it, and its quantity is never combined with the ingredients of recipes.
+- An ingredient or an added item can have a store section, such as "Vegetables". The list groups the items by section, in alphabetical order. The items without a section come last, in one group.
+- The section of an ingredient applies to all lists. The section of an added item applies only to that item.
+- Names that differ only in capital letters are the same section. The latest spelling that a parent saves renames the section in all lists, for ingredients and added items.
+- Prices, several stores, a custom order of the sections, and use without a connection are not included.
+
 ## Technical components
 
 | Component | Responsibility |

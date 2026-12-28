@@ -85,7 +85,7 @@ test('copy a week with a shared batch, a cooked batch and a meal without a batch
   await expect(card.filter({ hasText: `${curry.name} · Sunday, Feb 15` })).toContainText('Planned yield: 8 portions · 1 allocated · 7 unassigned');
 
   await page.goto('/#shopping/2026-02-15/2026-02-22');
-  const required = (ingredient: string) => page.getByRole('region', { name: 'Ingredients required' })
+  const required = (ingredient: string) => page.getByRole('region', { name: 'Items to buy' })
     .getByRole('listitem').filter({ hasText: `${ingredient} ${tag}` }).getByRole('definition').first();
   await expect(required('Beans')).toHaveText('6');
   await expect(required('Peppers')).toHaveText('8');

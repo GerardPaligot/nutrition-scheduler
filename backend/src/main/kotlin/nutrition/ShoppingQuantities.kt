@@ -5,7 +5,13 @@ import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.RoundingMode
 
-internal data class ShoppingIngredient(val id: Long, val name: String, val quantity: BigDecimal, val unit: IngredientUnit)
+internal data class ShoppingIngredient(
+    val id: Long,
+    val name: String,
+    val quantity: BigDecimal,
+    val unit: IngredientUnit,
+    val section: String?,
+)
 
 internal data class ShoppingRecipe(val basePortions: Int, val ingredients: List<ShoppingIngredient>)
 
@@ -39,6 +45,8 @@ internal data class ShoppingLine(
     val atHome: Amount?,
     val toBuy: Amount,
     val version: Long,
+    val ticked: Boolean,
+    val section: String?,
 )
 
 internal data class IngredientKey(val ingredientId: Long, val family: MeasurementFamily)
@@ -49,12 +57,16 @@ internal data class MeasuredQuantity(val exact: ExactQuantity, val unit: Ingredi
 /** What a parent saved for a line. A cleared entry has no quantity but keeps its version. */
 internal data class AtHomeEntry(val quantity: MeasuredQuantity?, val version: Long)
 
-internal class IngredientTotal(val name: String, val quantity: ExactQuantity) {
-    fun line(key: IngredientKey, entry: AtHomeEntry?): ShoppingLine {
+internal class IngredientTotal(val name: String, val section: String?, val quantity: ExactQuantity) {
+    fun toBuy(entry: AtHomeEntry?): ExactQuantity = entry?.quantity?.let { quantity.minusOrZero(it.exact) } ?: quantity
+
+    /** [bought] is the quantity to buy that a parent ticked. The line stays ticked until more than that is needed. */
+    fun line(key: IngredientKey, entry: AtHomeEntry?, bought: ExactQuantity?): ShoppingLine {
         val atHome = entry?.quantity
-        val toBuy = if (atHome == null) quantity else quantity.minusOrZero(atHome.exact)
+        val toBuy = toBuy(entry)
         return ShoppingLine(key.ingredientId, name, key.family, quantity.amount(key.family),
-            atHome?.let { Amount(it.exact.displayEntry(it.unit), it.unit) }, toBuy.amount(key.family), entry?.version ?: 0)
+            atHome?.let { Amount(it.exact.displayEntry(it.unit), it.unit) }, toBuy.amount(key.family), entry?.version ?: 0,
+            bought != null && toBuy <= bought, section)
     }
 }
 
@@ -66,6 +78,9 @@ internal class ExactQuantity private constructor(val numerator: BigInteger, val 
         val right = other.denominator / common
         return reduced(numerator * right + other.numerator * left, left * other.denominator)
     }
+
+    operator fun compareTo(other: ExactQuantity): Int =
+        (numerator * other.denominator).compareTo(other.numerator * denominator)
 
     fun minusOrZero(other: ExactQuantity): ExactQuantity =
         reduced((numerator * other.denominator - other.numerator * denominator).max(BigInteger.ZERO), denominator * other.denominator)
@@ -122,12 +137,14 @@ internal fun ingredientTotals(batches: List<ShoppingBatch>, recipes: Map<Long, S
             val quantity = ExactQuantity.scaled(ingredient.quantity, ingredient.unit, batch.plannedPortions, recipe.basePortions)
             val key = IngredientKey(ingredient.id, ingredient.unit.family)
             val prior = totals[key]
-            totals[key] = IngredientTotal(ingredient.name, if (prior == null) quantity else prior.quantity + quantity)
+            totals[key] = IngredientTotal(ingredient.name, ingredient.section, if (prior == null) quantity else prior.quantity + quantity)
         }
     }
     return totals
 }
 
-internal fun shoppingLines(totals: Map<IngredientKey, IngredientTotal>, atHome: Map<IngredientKey, AtHomeEntry>): List<ShoppingLine> =
-    totals.map { (key, total) -> total.line(key, atHome[key]) }
+internal fun shoppingLines(
+    totals: Map<IngredientKey, IngredientTotal>, atHome: Map<IngredientKey, AtHomeEntry>, ticks: Map<IngredientKey, ExactQuantity>,
+): List<ShoppingLine> =
+    totals.map { (key, total) -> total.line(key, atHome[key], ticks[key]) }
         .sortedWith(compareBy({ it.name.lowercase() }, { it.family }, { it.ingredientId }))
