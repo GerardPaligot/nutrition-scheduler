@@ -54,15 +54,15 @@ private fun copyWeeks(from: String?, to: String?, calendar: PlannerCalendar): Co
     return weeks
 }
 
-private data class CopyRecipe(val id: Long, val name: String)
+internal data class CurrentRecipe(val id: Long, val name: String)
 
 /** The recipe to cook again for each batch, by batch ID. A batch without a match is absent. */
-private fun currentRecipes(household: Long, batches: Collection<BatchRecord>): Map<Long, CopyRecipe> {
+internal fun currentRecipes(household: Long, batches: Collection<BatchRecord>): Map<Long, CurrentRecipe> {
     val ids = batches.mapNotNull { it.recipeId ?: it.sourceRecipeId }
     val names = batches.map { it.name }
     val recipes = Recipes.select(Recipes.id, Recipes.name)
         .where { (Recipes.householdId eq household) and ((Recipes.id inList ids) or (Recipes.name inList names)) }
-        .orderBy(Recipes.id).map { CopyRecipe(it[Recipes.id], it[Recipes.name]) }
+        .orderBy(Recipes.id).map { CurrentRecipe(it[Recipes.id], it[Recipes.name]) }
     val byId = recipes.associateBy { it.id }
     // Names are not unique. The last recipe of the ordered list, which is the newest, wins.
     val byName = recipes.associateBy { it.name }
