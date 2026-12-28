@@ -2,6 +2,7 @@ package nutrition
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import io.ktor.client.HttpClient
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -543,6 +544,258 @@ class PostgresIntegrationTest {
         }
     }
 
+    @Test
+    fun `copying a week moves its meals and gives each shared batch one new planned batch`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val device = device(database, "Main household")
+            val pasta = device.recipe("Pasta")
+            val soup = device.recipe("Soup", "Leek")
+            val lou = device.member("Lou")
+            val sam = device.member("Sam")
+            val monday = device.meal(MealDraft("2020-06-01", MealSlot.DINNER, pasta, listOf(lou, sam), 5, newCookDate = "2020-05-31"))
+            val batch = monday.long("batchId")
+            device.meal(MealDraft("2020-06-03", MealSlot.LUNCH, dinerIds = listOf(sam), batchId = batch))
+            device.meal(MealDraft("2020-06-07", MealSlot.LUNCH, soup, listOf(lou, sam)))
+            // Neither the meal left out below nor the meal of the next week may count in the new batch.
+            val leftOut = device.meal(MealDraft("2020-06-04", MealSlot.DINNER, dinerIds = listOf(lou), portionOverride = 7, batchId = batch))
+            device.meal(MealDraft("2020-06-08", MealSlot.DINNER, dinerIds = listOf(lou), portionOverride = 9, batchId = batch))
+            val existing = device.meal(MealDraft("2020-06-15", MealSlot.DINNER, soup, listOf(lou), newCookDate = "2020-06-15"))
+            val sourceWeek = device.week("2020-06-01")
+            val sourceBatch = device.get("/api/batches/$batch").jsonObject()
+
+            // Any day selects its week.
+            val preview = device.get("/api/planner/copy?from=2020-06-03&to=2020-06-21").jsonObject()
+            assertEquals(listOf("2020-06-01", "2020-06-15"), listOf("from", "to").map(preview::text))
+            val first = preview.objects("meals").first()
+            assertEquals(Json.parseToJsonElement("""{"id":${monday["id"]},"version":1,"date":"2020-06-15","slot":"DINNER","recipeId":$pasta,
+                "recipeName":"Pasta","diners":[{"id":$lou,"name":"Lou"},{"id":$sam,"name":"Sam"}],"portionOverride":5,"portions":5,
+                "batch":{"id":$batch,"version":${sourceBatch["version"]},"cookDate":"2020-06-14","fixedYield":null}}"""), first)
+            assertEquals(listOf("2020-06-15", "2020-06-17", "2020-06-18", "2020-06-21"), preview.objects("meals").map { it.text("date") })
+            assertEquals(JsonNull, preview.objects("meals").last()["batch"])
+            assertEquals(listOf(existing), preview.objects("planned"))
+
+            val saved = device.copy(preview, preview.objects("meals").filter { it["id"] != leftOut["id"] })
+            assertEquals(HttpStatusCode.Created, saved.status)
+            val target = saved.jsonObject()
+            assertEquals(device.get("/api/planner?week=2020-06-15").jsonObject(), target)
+            val copies = target.objects("meals").filter { it["id"] != existing["id"] }
+            assertEquals(existing, target.objects("meals").single { it["id"] == existing["id"] })
+            assertEquals(listOf("2020-06-15 DINNER", "2020-06-17 LUNCH", "2020-06-21 LUNCH"),
+                copies.map { "${it.text("date")} ${it.text("slot")}" })
+            assertEquals(listOf(listOf(lou, sam), listOf(sam), listOf(lou, sam)), copies.map { meal -> meal.objects("diners").map { it.long("id") } })
+            assertEquals(listOf(JsonPrimitive(5), JsonNull, JsonNull), copies.map { it["portionOverride"] })
+            assertEquals(listOf(JsonNull, JsonNull, JsonPrimitive(soup)), copies.map { it["recipeId"] })
+            val newBatch = copies.first().long("batchId")
+            assertNotEquals(batch, newBatch)
+            assertEquals(listOf(JsonPrimitive(newBatch), JsonPrimitive(newBatch), JsonNull), copies.map { it["batchId"] })
+
+            // The new batch is cooked on a Sunday, so it belongs to the week before its meals.
+            val scheduled = device.batches("2020-06-08").single()
+            assertEquals(newBatch, scheduled.long("id"))
+            assertEquals("2020-06-14", scheduled.text("cookDate"))
+            assertEquals(pasta, scheduled.long("recipeId"))
+            assertEquals(6, scheduled.getValue("portions").jsonObject.long("yield"))
+            assertEquals(listOf(existing.long("batchId")), device.batches("2020-06-15").map { it.long("id") })
+            val shopping = device.get("/api/shopping?start=2020-06-14&end=2020-06-14").jsonObject()
+            assertEquals(amount("600", "G"), shopping.objects("ingredients").single().getValue("required"))
+
+            assertEquals(sourceWeek, device.week("2020-06-01"))
+            assertEquals(sourceBatch, device.get("/api/batches/$batch").jsonObject())
+        }
+    }
+
+    @Test
+    fun `copying a cooked batch plans the current recipe and keeps the fixed yield`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val device = device(database, "Main household")
+            val pasta = device.recipe("Pasta")
+            val diner = device.member("Lou")
+            suspend fun batch(day: Int, fixed: Int?): Long {
+                val meal = device.meal(MealDraft("2020-06-0$day", MealSlot.DINNER, pasta, listOf(diner), newCookDate = "2020-06-0$day"))
+                val id = meal.long("batchId")
+                assertEquals(HttpStatusCode.OK, device.send(HttpMethod.Put, "/api/batches/$id",
+                    """{"cookDate":"2020-06-0$day","fixedYield":$fixed,"version":1}""").status)
+                return id
+            }
+            val cookedFixed = batch(1, 8)
+            val cookedAutomatic = batch(2, null)
+            batch(3, 6)
+            for (id in listOf(cookedFixed, cookedAutomatic)) device.cook(id, 10)
+            assertEquals(HttpStatusCode.OK, device.send(HttpMethod.Put, "/api/recipes/$pasta",
+                """{"name":"Fresh pasta","basePortions":1,"ingredients":[{"name":"Flour","quantity":"50","unit":"G"}],"version":1}""").status)
+            // The recorded source wins over a newer recipe that has the old name.
+            device.recipe("Pasta")
+            val sourceWeek = device.week("2020-06-01")
+            val sourceBatches = device.batches("2020-06-01")
+            assertEquals("Pasta", sourceBatches.first().text("name"))
+
+            val preview = device.preview("2020-06-01", "2020-06-08")
+            assertEquals(List(3) { pasta to "Fresh pasta" }, preview.objects("meals").map { it.long("recipeId") to it.text("recipeName") })
+            assertEquals(HttpStatusCode.Created, device.copy(preview).status)
+
+            val copies = device.batches("2020-06-08")
+            assertEquals(listOf("2020-06-08", "2020-06-09", "2020-06-10"), copies.map { it.text("cookDate") })
+            assertEquals(List(3) { pasta to "Fresh pasta" }, copies.map { it.long("recipeId") to it.text("name") })
+            assertEquals(listOf(JsonPrimitive(8), JsonNull, JsonPrimitive(6)), copies.map { it["fixedYield"] })
+            assertEquals(listOf(8L, 1L, 6L), copies.map { it.getValue("portions").jsonObject.long("yield") })
+            assertTrue(copies.all { it["cookedYield"] == JsonNull && it["snapshot"] == JsonNull })
+            val shopping = device.get("/api/shopping?start=2020-06-08&end=2020-06-14").jsonObject()
+            assertEquals(listOf("Flour" to amount("750", "G")), shopping.objects("ingredients").map { it.text("name") to it["required"] })
+            assertEquals(sourceWeek, device.week("2020-06-01"))
+            assertEquals(sourceBatches, device.batches("2020-06-01"))
+        }
+    }
+
+    @Test
+    fun `a batch cooked before its recipe was recorded is matched by name`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val device = device(database, "Main household")
+            val diner = device.member("Lou")
+            val older = device.recipe("Pasta")
+            val renamed = device.recipe("Soup")
+            for ((day, recipe) in listOf(1 to older, 2 to renamed)) {
+                val meal = device.meal(MealDraft("2020-06-0$day", MealSlot.DINNER, recipe, listOf(diner), newCookDate = "2020-06-0$day"))
+                device.cook(meal.long("batchId"), 4)
+            }
+            database.query { exec("UPDATE cooking_batches SET source_recipe_id = NULL") }
+            val newest = device.recipe("Pasta")
+            assertEquals(HttpStatusCode.OK, device.send(HttpMethod.Put, "/api/recipes/$renamed",
+                """{"name":"Leek soup","basePortions":10,"ingredients":[{"name":"Leek","quantity":"1"}],"version":1}""").status)
+            // A recipe of another household never matches.
+            device(database, "Other household").recipe("Soup")
+
+            val preview = device.preview("2020-06-01", "2020-06-08")
+            val (matched, unmatched) = preview.objects("meals")
+            assertEquals(newest, matched.long("recipeId"))
+            assertEquals(JsonNull, unmatched["recipeId"])
+            assertEquals("Soup", unmatched.text("recipeName"))
+            assertEquals(HttpStatusCode.Conflict, device.copy(preview, listOf(unmatched)).status)
+            assertEquals(HttpStatusCode.Conflict, device.copy(preview).status)
+            assertTrue(device.week("2020-06-08").isEmpty())
+            assertEquals(HttpStatusCode.Created, device.copy(preview, listOf(matched)).status)
+            assertEquals(newest, device.batches("2020-06-08").single().long("recipeId"))
+        }
+    }
+
+    @Test
+    fun `a week copy saves nothing when it is stale foreign or invalid`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val device = device(database, "Main household")
+            val foreign = device(database, "Other household")
+            val pasta = device.recipe("Pasta")
+            val diner = device.member("Lou")
+            val batched = device.meal(MealDraft("2020-06-01", MealSlot.DINNER, pasta, listOf(diner), newCookDate = "2020-06-01"))
+            val plain = MealDraft("2020-06-02", MealSlot.DINNER, pasta, listOf(diner))
+            val plainId = device.meal(plain).long("id")
+            suspend fun assertNothingSaved() {
+                for (account in listOf(device, foreign)) {
+                    assertTrue(account.week("2020-06-08").isEmpty())
+                    assertTrue(account.batches("2020-06-08").isEmpty())
+                }
+            }
+
+            val preview = device.preview("2020-06-01", "2020-06-08")
+            assertEquals(2, preview.objects("meals").size)
+            assertTrue(foreign.preview("2020-06-01", "2020-06-08").objects("meals").isEmpty())
+            assertEquals(HttpStatusCode.Conflict, foreign.copy(preview).status)
+            assertEquals(HttpStatusCode.Forbidden, Device(client, device.cookie, "wrong").copy(preview).status)
+            assertEquals(HttpStatusCode.Unauthorized, client.get("/api/planner/copy?from=2020-06-01&to=2020-06-08").status)
+            assertEquals(HttpStatusCode.Unauthorized, client.post("/api/planner/copy") { header(HttpHeaders.Origin, origin) }.status)
+            assertEquals(HttpStatusCode.Forbidden, client.post("/api/planner/copy") {
+                header(HttpHeaders.Origin, origin)
+                header(HttpHeaders.Cookie, device.cookie)
+            }.status)
+            assertNothingSaved()
+
+            for (query in listOf("", "?from=2020-06-01", "?to=2020-06-08", "?from=2020-06-01&to=2020-06-07",
+                "?from=2020-06-08&to=2020-06-01", "?from=2020-06-01&to=2020-06-31")) {
+                assertEquals(HttpStatusCode.BadRequest, device.get("/api/planner/copy$query").status, query)
+            }
+            assertEquals(HttpStatusCode.BadRequest, device.copy(preview, emptyList()).status)
+            for (weeks in listOf(mapOf("to" to "2020-06-01"), mapOf("from" to "2020-06-15"), mapOf("from" to null))) {
+                val changed = JsonObject(preview + weeks.mapValues { JsonPrimitive(it.value) })
+                assertEquals(HttpStatusCode.BadRequest, device.copy(changed).status, "$weeks")
+            }
+            assertNothingSaved()
+
+            // Each edit makes one of the two selected meals stale.
+            assertEquals(HttpStatusCode.OK, device.send(HttpMethod.Put, "/api/planner/meals/$plainId",
+                Json.encodeToString(plain.copy(portionOverride = 3, version = 1))).status)
+            assertEquals(HttpStatusCode.Conflict, device.copy(preview).status)
+            assertNothingSaved()
+            val reloaded = device.preview("2020-06-01", "2020-06-08")
+            assertEquals(HttpStatusCode.OK, device.send(HttpMethod.Put, "/api/batches/${batched["batchId"]}",
+                """{"cookDate":"2020-06-01","fixedYield":9,"version":1}""").status)
+            assertEquals(HttpStatusCode.Conflict, device.copy(reloaded).status)
+            assertNothingSaved()
+            assertEquals(HttpStatusCode.Created, device.copy(device.preview("2020-06-01", "2020-06-08")).status)
+            assertEquals(2, device.week("2020-06-08").size)
+            assertTrue(foreign.preview("2020-06-01", "2020-06-08").objects("planned").isEmpty())
+        }
+    }
+
+    private inner class Device(private val client: HttpClient, val cookie: String, private val csrf: String) {
+        suspend fun get(path: String) = client.get(path) { header(HttpHeaders.Cookie, cookie) }
+
+        suspend fun send(method: HttpMethod, path: String, body: String) = client.request(path) {
+            this.method = method
+            writeHeaders(origin, cookie, csrf)
+            setBody(body)
+        }
+
+        private suspend fun create(path: String, body: String): JsonObject {
+            val response = send(HttpMethod.Post, path, body)
+            assertEquals(HttpStatusCode.Created, response.status)
+            return response.jsonObject()
+        }
+
+        /** A recipe for ten portions that needs 100 g of one ingredient for each portion. */
+        suspend fun recipe(name: String, ingredient: String = name) = create("/api/recipes",
+            """{"name":"$name","basePortions":10,"ingredients":[{"name":"$ingredient","quantity":"1","unit":"KG"}]}""").long("id")
+
+        suspend fun member(name: String) = create("/api/members", """{"name":"$name","role":"ADULT"}""").long("id")
+
+        suspend fun meal(draft: MealDraft) = create("/api/planner/meals", Json.encodeToString(draft))
+
+        suspend fun cook(batch: Long, portions: Int) {
+            val current = get("/api/batches/$batch").jsonObject()
+            assertEquals(HttpStatusCode.OK, send(HttpMethod.Post, "/api/batches/$batch/cook",
+                """{"cookDate":${current["cookDate"]},"cookedYield":$portions,"version":${current["version"]}}""").status)
+        }
+
+        suspend fun week(date: String) = get("/api/planner?week=$date").jsonObject().objects("meals")
+
+        suspend fun batches(date: String) = get("/api/batches?week=$date").jsonObject().objects("batches")
+
+        suspend fun preview(from: String, to: String): JsonObject {
+            val response = get("/api/planner/copy?from=$from&to=$to")
+            assertEquals(HttpStatusCode.OK, response.status)
+            return response.jsonObject()
+        }
+
+        suspend fun copy(preview: JsonObject, meals: List<JsonObject> = preview.objects("meals")) =
+            send(HttpMethod.Post, "/api/planner/copy", buildJsonObject {
+                put("from", preview.getValue("from"))
+                put("to", preview.getValue("to"))
+                putJsonArray("meals") {
+                    for (meal in meals) addJsonObject {
+                        put("id", meal.getValue("id"))
+                        put("version", meal.getValue("version"))
+                        put("batchVersion", (meal["batch"] as? JsonObject)?.get("version") ?: JsonNull)
+                    }
+                }
+            }.toString())
+    }
+
+    private suspend fun ApplicationTestBuilder.device(database: Database, household: String): Device {
+        val (cookie, csrf) = pair(database, household)
+        return Device(client, cookie, csrf)
+    }
+
     private data class ShoppingWeek(val start: String, val end: String)
 
     private fun amount(quantity: String, unit: String) = buildJsonObject {
@@ -643,3 +896,9 @@ private fun HttpRequestBuilder.writeHeaders(origin: String, cookie: String, csrf
 }
 
 private suspend fun HttpResponse.jsonObject() = Json.parseToJsonElement(bodyAsText()).jsonObject
+
+private fun JsonObject.long(key: String) = getValue(key).jsonPrimitive.long
+
+private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
+
+private fun JsonObject.objects(key: String) = getValue(key).jsonArray.map { it.jsonObject }

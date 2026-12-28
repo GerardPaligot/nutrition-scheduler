@@ -1,15 +1,17 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { ArrowDown, Moon, Pencil, Plus, Sun } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowDown, Copy, Moon, Pencil, Plus, Sun } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { Loaded } from '../components/Loaded';
 import { Button, Fault, Status } from '../components/ui';
 import { WeekHeading } from '../components/WeekHeading';
 import { queries } from '../data';
 import { errorMessage } from '../scripts/api';
 import { cookingRoute, mealWarnings, portionLabel, type Batch } from '../scripts/batch-model';
+import { mealCount } from '../scripts/copy-model';
 import {
   cookingWeeks, dayLabel, mealSlots, mondayOf, weekDates, weekRoute, type MealAssignment, type MealSlot, type PlannedWeek,
 } from '../scripts/planner-model';
+import { CopyWeekDialog } from './CopyWeekDialog';
 import { addMealId, editMealId, MealDialog, type OpenedMeal } from './MealDialog';
 
 export function Planner({ week: date }: { week?: string }) {
@@ -35,7 +37,9 @@ export function Planner({ week: date }: { week?: string }) {
 function Week({ week, batches }: { week: PlannedWeek; batches: Batch[] }) {
   const [opened, setOpened] = useState<OpenedMeal>();
   const [open, setOpen] = useState(false);
-  const [movedTo, setMovedTo] = useState<string>();
+  const [copying, setCopying] = useState({ open: false, opening: 0 });
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const [notice, setNotice] = useState<{ text: string; movedTo?: string }>();
   const dates = weekDates(week.weekStart);
 
   function edit(date: string, slot: MealSlot, meal?: MealAssignment) {
@@ -52,15 +56,20 @@ function Week({ week, batches }: { week: PlannedWeek; batches: Batch[] }) {
 
   return (
     <>
-      {movedTo && (
+      {notice && (
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-good-soft px-4 py-2">
-          <span role="status">Meal scheduled for {dayLabel(movedTo)}.</span>
-          <a className="text-link inline-flex min-h-11 items-center fine:min-h-0" href={`#${weekRoute(movedTo)}`}>Open destination week</a>
+          <span role="status">{notice.text}</span>
+          {notice.movedTo && <a className="text-link inline-flex min-h-11 items-center fine:min-h-0" href={`#${weekRoute(notice.movedTo)}`}>Open destination week</a>}
         </p>
       )}
-      {dates.includes(week.today) && (
-        <Button className="md:hidden" onClick={goToToday}><ArrowDown aria-hidden="true" />Go to today</Button>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {dates.includes(week.today) && (
+          <Button className="flex-1 md:hidden" onClick={goToToday}><ArrowDown aria-hidden="true" />Go to today</Button>
+        )}
+        <Button ref={copyButton} className="flex-1 md:flex-none" onClick={() => setCopying(({ opening }) => ({ open: true, opening: opening + 1 }))}>
+          <Copy aria-hidden="true" />Copy an earlier week
+        </Button>
+      </div>
       <div className="grid gap-3">
         {dates.map((date) => (
           <Day
@@ -72,9 +81,13 @@ function Week({ week, batches }: { week: PlannedWeek; batches: Batch[] }) {
       {opened && (
         <MealDialog
           open={open} opened={opened} week={week} onClose={() => setOpen(false)}
-          onSaved={(date) => setMovedTo(date && !dates.includes(date) ? date : undefined)}
+          onSaved={(date) => setNotice(date && !dates.includes(date) ? { text: `Meal scheduled for ${dayLabel(date)}.`, movedTo: date } : undefined)}
         />
       )}
+      <CopyWeekDialog
+        {...copying} week={week} opener={copyButton} onClose={() => setCopying(({ opening }) => ({ open: false, opening }))}
+        onCopied={(count) => setNotice({ text: `${mealCount(count)} copied.` })}
+      />
     </>
   );
 }

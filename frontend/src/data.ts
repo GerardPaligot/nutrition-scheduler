@@ -5,6 +5,7 @@ import { createContext, useContext } from 'react';
 import { api, ApiError, type HouseholdMember, type PairedDevice, type Session } from './scripts/api';
 import type { Batch, CookingWeek } from './scripts/batch-model';
 import type { CookingGuide } from './scripts/cooking-model';
+import type { CopyPreview } from './scripts/copy-model';
 import { mondayOf, type PlannedWeek } from './scripts/planner-model';
 import type { Recipe, RecipeSummary } from './scripts/recipe-model';
 import { shoppingEndpoint, type ShoppingList } from './scripts/shopping-model';
@@ -29,6 +30,10 @@ export const queries = {
   planner: (date?: string) => queryOptions({
     queryKey: ['planner', weekKey(date)],
     queryFn: () => api<PlannedWeek>(weekPath('/planner', date)),
+  }),
+  // An earlier preview has old versions, so it must not show again before the server answers.
+  copyPreview: (from: string, to: string) => queryOptions({
+    queryKey: ['copy-preview', from, to], queryFn: () => api<CopyPreview>(`/planner/copy?from=${from}&to=${to}`), gcTime: 0,
   }),
   cooking: (date?: string) => queryOptions({
     queryKey: ['cooking', weekKey(date)],

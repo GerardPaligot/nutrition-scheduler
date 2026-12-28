@@ -1,19 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { household, pairDevice } from './fixtures';
+import { apiSession, pairDevice } from './fixtures';
 
 const steps = ['Boil 5 l of water.\nAdd salt.', 'Cook the pasta.', 'Serve hot.'];
 
 /** Plans a batch from a meal. The recipe is for 12 portions. */
 async function planBatch(page: Page, origin: string, date: string, { recipeSteps = steps, portions = 6 } = {}) {
-  await expect(page.getByRole('heading', { name: household })).toBeVisible();
-  const { csrfToken } = await (await page.request.get('/api/session')).json();
-  const headers = { Origin: origin, 'X-CSRF-Token': csrfToken };
-  const tag = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
-  async function write(method: 'POST' | 'PUT' | 'DELETE', path: string, data?: object) {
-    const response = await page.request.fetch(`/api${path}`, { method, headers, data });
-    expect(response.ok(), path).toBe(true);
-    return response.status() === 204 ? undefined : response.json();
-  }
+  const { write, tag } = await apiSession(page, origin);
   const name = `Guided pasta ${tag}`;
   const recipe = await write('POST', '/recipes', {
     name, basePortions: 12, steps: recipeSteps,

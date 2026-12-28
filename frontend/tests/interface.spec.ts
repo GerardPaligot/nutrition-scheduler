@@ -1,18 +1,10 @@
 import { devices, expect, test, type Page } from '@playwright/test';
-import { chooseOption, confirmRemoval, household, pairDevice } from './fixtures';
+import { apiSession, chooseOption, confirmRemoval, household, pairDevice } from './fixtures';
 
 const phoneScreen = { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true };
 
 async function seed(page: Page, origin: string) {
-  await expect(page.getByRole('heading', { name: household })).toBeVisible();
-  const { csrfToken } = await (await page.request.get('/api/session')).json();
-  const headers = { Origin: origin, 'X-CSRF-Token': csrfToken };
-  const tag = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
-  async function write(method: 'POST' | 'PUT', path: string, data: object) {
-    const response = await page.request.fetch(`/api${path}`, { method, headers, data });
-    expect(response.ok(), path).toBe(true);
-    return response.json();
-  }
+  const { write, tag } = await apiSession(page, origin);
   const recipe = await write('POST', '/recipes', {
     name: `Interface soup ${tag}`, basePortions: 4, ingredients: [{ name: 'Leeks', quantity: '3', unit: 'COUNT' }],
   });
