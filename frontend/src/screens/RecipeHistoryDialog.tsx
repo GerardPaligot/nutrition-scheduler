@@ -1,23 +1,28 @@
 import { useQuery } from '@tanstack/react-query';
-import type { RefObject } from 'react';
+import { useRef, useState } from 'react';
 import { Loaded } from '../components/Loaded';
 import { Popup } from '../components/Popup';
-import { Empty, Status } from '../components/ui';
+import { Button, Empty, Status } from '../components/ui';
 import { queries } from '../data';
 import { eatenLabel, historyGroups, type RecipeUse } from '../scripts/history-model';
 import { dayLabel } from '../scripts/planner-model';
 
-export const historyTitle = "What haven't we eaten lately?";
+const historyTitle = "What haven't we eaten lately?";
 
-interface ListProps { onChoose(recipe: number): void }
+interface ListProps { onChoose(recipe: RecipeUse): void }
 
-/** Offers the recipes of the household, starting with the one eaten longest ago. It saves nothing. */
-export function RecipeHistoryDialog({ open, opener, onClose, onChoose }:
-  ListProps & { open: boolean; opener: RefObject<HTMLButtonElement | null>; onClose(): void }) {
+/** A button that offers the recipes of the household, starting with the one eaten longest ago. It saves nothing. */
+export function RecipeHistoryButton({ disabled, onChoose }: ListProps & { disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const choose = (recipe: RecipeUse) => { setOpen(false); onChoose(recipe); };
   return (
-    <Popup open={open} title={historyTitle} pending={false} finalFocus={opener} onClose={onClose}>
-      <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-5"><HistoryList onChoose={onChoose} /></div>
-    </Popup>
+    <>
+      <Button ref={opener} className="justify-self-start" disabled={disabled} onClick={() => setOpen(true)}>{historyTitle}</Button>
+      <Popup open={open} title={historyTitle} pending={false} finalFocus={opener} onClose={() => setOpen(false)}>
+        <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-5"><HistoryList onChoose={choose} /></div>
+      </Popup>
+    </>
   );
 }
 
@@ -46,15 +51,15 @@ function HistoryList({ onChoose }: ListProps) {
 function RecipeButtons({ recipes, today, onChoose }: ListProps & { recipes: RecipeUse[]; today?: string }) {
   return (
     <ul className="divide-y divide-line">
-      {recipes.map(({ id, name, lastEaten, nextPlanned }) => (
-        <li key={id}>
+      {recipes.map((recipe) => (
+        <li key={recipe.id}>
           <button
-            type="button" onClick={() => onChoose(id)}
+            type="button" onClick={() => onChoose(recipe)}
             className="grid min-h-11 w-full cursor-pointer content-center justify-items-start gap-1 rounded-md px-2 py-2 text-left text-sm wrap-anywhere hover:bg-raised"
           >
-            <span className="font-medium">{name}</span>
-            {today && <span className="text-muted">{lastEaten ? `Last eaten ${eatenLabel(lastEaten, today)}` : 'Not eaten yet'}</span>}
-            {nextPlanned && <Status>Planned for {dayLabel(nextPlanned)}</Status>}
+            <span className="font-medium">{recipe.name}</span>
+            {today && <span className="text-muted">{recipe.lastEaten ? `Last eaten ${eatenLabel(recipe.lastEaten, today)}` : 'Not eaten yet'}</span>}
+            {recipe.nextPlanned && <Status>Planned for {dayLabel(recipe.nextPlanned)}</Status>}
           </button>
         </li>
       ))}

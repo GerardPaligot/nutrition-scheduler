@@ -24,7 +24,7 @@ async function seed(page: Page, origin: string) {
     }
     return saved.name as string;
   }
-  return { tag, today, member, recipe };
+  return { write, tag, today, member, recipe };
 }
 
 function dayName(date: string) {
@@ -118,9 +118,34 @@ test('the list offers a recipe that another device added after the meal dialog o
   await openMeal(page, '2031-08-18', 'Monday, Aug 18');
   await expect(openButton(page)).toBeVisible();
   const added = await recipe('Late stew');
+  // The form cannot load the new recipe itself, so its name must come from the list.
+  await page.route('**/api/recipes', (route) => route.abort());
   await openButton(page).click();
   await historyList(page).getByRole('button', { name: added }).click();
   await expect(mealDialog(page).getByRole('combobox', { name: 'Recipe' })).toHaveText(added);
+});
+
+test('a choice replaces the planned batch of an edited meal', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { write, member, recipe } = await seed(page, baseURL!);
+  const [before, after] = [await recipe('Batch chili'), await recipe('Chosen gratin')];
+  const recipes: { id: number; name: string }[] = await (await page.request.get('/api/recipes')).json();
+  const idOf = (name: string) => recipes.find((saved) => saved.name === name)!.id;
+  const meal = await write('POST', '/planner/meals', {
+    date: '2031-09-01', slot: 'DINNER', recipeId: idOf(before), newCookDate: '2031-09-01', dinerIds: [member.id],
+  });
+  await page.goto('/#planner/2031-09-01');
+  await page.locator(`#edit-meal-${meal.id}`).click();
+  const editor = page.getByRole('dialog', { name: 'Edit meal' });
+  await expect(editor.getByRole('combobox', { name: 'Cooking batch' })).toContainText(before);
+  await editor.getByRole('button', { name: title }).click();
+  await historyList(page).getByRole('button', { name: after }).click();
+  await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveText(after);
+  await expect(editor.getByRole('combobox', { name: 'Cooking batch' })).toHaveText('No batch');
+  await editor.getByRole('button', { name: 'Save meal' }).click();
+  await expect(editor).toBeHidden();
+  const { meals } = await (await page.request.get('/api/planner?week=2031-09-01')).json();
+  expect(meals).toMatchObject([{ id: meal.id, recipeId: idOf(after), batchId: null }]);
 });
 
 test('the list fits a phone, reports a failed request, and explains an empty library', async ({ browser, baseURL }) => {
@@ -146,9 +171,20 @@ test('the list fits a phone, reports a failed request, and explains an empty lib
   await expect(list).toBeHidden();
 
   // The tests share one household, which always has recipes.
-  await page.route('**/api/planner/recipes', (route) => route.fulfill({ json: { today: '2031-08-25', recipes: [] } }));
+  await page.route('**/api/recipes', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/batches/options', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/planner/recipes', (route) => route.fulfill({ json: { today: '2031-08-25', recipes: [] } }), { times: 1 });
+  await page.reload();
+  await page.getByRole('region', { name: 'Monday, Aug 25', exact: true }).getByRole('button', { name: 'Add meal' }).first().tap();
+  await expect(mealDialog(page).getByRole('alert')).toContainText('Add at least one diner and a recipe');
   await openButton(page).tap();
   await expect(list).toContainText('No recipes yet. Add a recipe to the library first.');
   await expect(list.getByRole('region')).toHaveCount(0);
+
+  // Another device can add the first recipe while the dialog is open.
+  await list.getByRole('button', { name: 'Close' }).tap();
+  await openButton(page).tap();
+  await list.getByRole('button', { name: oldest }).tap();
+  await expect(mealDialog(page).getByRole('combobox', { name: 'Recipe' })).toHaveText(oldest);
   await page.close();
 });

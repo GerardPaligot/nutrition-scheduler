@@ -31,7 +31,7 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 
 ### Recipes not eaten lately
 
-- While planning a meal, a parent can open the list **What haven't we eaten lately?** and choose a recipe from it. The choice fills in the recipe of the meal. Nothing is saved before the parent saves the meal.
+- While planning a meal, a parent can open the list **What haven't we eaten lately?** and choose a recipe from it. The choice fills in the recipe of the meal. Nothing is saved before the parent saves the meal. A meal from a cooked batch does not offer the list, because the batch sets its recipe.
 - The list has every recipe of the household. It starts with the recipe eaten longest ago, and each recipe shows when it was last eaten, such as "5 weeks ago". Recipes that were never planned are in a separate group, **Never planned**.
 - A recipe counts as eaten on the date of its most recent meal, today or earlier. The cook date does not count. Today follows the household time zone. The application does not know whether a planned meal was really eaten, so every past meal counts.
 - A recipe that is planned for a later date shows the nearest of these dates, so that it is not planned twice by accident. A recipe that has only later meals shows "Not eaten yet", after the recipes that were eaten.

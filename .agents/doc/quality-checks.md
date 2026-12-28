@@ -115,7 +115,7 @@ The smoke test does not cover HTTPS, secure cookies, your other `.env` values, b
 | Backend logic without a database | `backend/src/test/kotlin/nutrition/` | Add to the test file for that area, such as `PlannerTest.kt`. |
 | SQL, migrations, or API routes | `backend/src/test/kotlin/nutrition/` | Add to `PostgresIntegrationTest.kt`. A new class needs `@Tag("postgres")`, or `./gradlew test` runs it. |
 | Frontend logic without a page | `frontend/src/**/*.test.ts` | Put the test beside the module that it tests. |
-| A user flow in the browser | `frontend/tests/*.spec.ts` | Files run in parallel against one shared household, so use names and dates that no other test uses. |
+| A user flow in the browser | `frontend/tests/*.spec.ts` | Files run in parallel against one shared household, so use names and dates that no other test uses. `recipe-history.spec.ts` plans meals from 800 days before today to 12 days after, so do not expect a week to stay empty if today can come near it. |
 
 Base UI controls need the helpers in `frontend/tests/fixtures.ts`:
 
