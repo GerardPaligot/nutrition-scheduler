@@ -756,6 +756,29 @@ class PostgresIntegrationTest {
     }
 
     @Test
+    fun `an outdated edit never replaces a newer name or role of a member`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val parent = device(database, "Main household")
+            val partner = device(database, "Main household")
+            val foreign = device(database, "Other household")
+            val id = parent.member("Alex")
+            suspend fun edit(device: Device, name: String, role: String, previous: String) = device.send(HttpMethod.Put, "/api/members/$id",
+                """{"name":"$name","role":"$role","previous":$previous}""").status
+
+            val first = """{"name":"Alex","role":"ADULT"}"""
+            assertEquals(HttpStatusCode.OK, edit(parent, "Sasha", "ADULT", first))
+            assertEquals(HttpStatusCode.Conflict, edit(partner, "Alexis", "ADULT", first))
+            val second = """{"name":"Sasha","role":"ADULT"}"""
+            assertEquals(HttpStatusCode.OK, edit(parent, "Sasha", "CHILD", second))
+            assertEquals(HttpStatusCode.Conflict, edit(partner, "Alexis", "ADULT", second))
+            val latest = """{"name":"Sasha","role":"CHILD"}"""
+            assertEquals(HttpStatusCode.NotFound, edit(foreign, "Theirs", "ADULT", latest))
+            assertEquals("""[{"id":$id,"name":"Sasha","role":"CHILD"}]""", partner.get("/api/members").bodyAsText())
+        }
+    }
+
+    @Test
     fun `the section of an ingredient is remembered and private to its household`() = withHouseholds { database ->
         testApplication {
             application { module(database, WebAccess(origin)) }
@@ -766,8 +789,12 @@ class PostgresIntegrationTest {
             foreign.planShopping("2030-01-21")
             val week = ShoppingWeek("2030-01-21", "2030-01-27")
             val longer = ShoppingWeek("2030-01-14", "2030-01-27")
-            suspend fun assign(device: Device, line: JsonObject, section: String?) =
-                device.send(HttpMethod.Put, "/api/ingredients/${line["ingredientId"]}/section", buildJsonObject { put("section", section) }.toString())
+            suspend fun current(line: JsonObject) = parent.line(week, "${line.text("name")} ${line.text("family")}").getValue("section")
+            suspend fun assign(device: Device, line: JsonObject, section: String?, previous: JsonElement? = null) =
+                device.send(HttpMethod.Put, "/api/ingredients/${line["ingredientId"]}/section", buildJsonObject {
+                    put("section", section)
+                    put("previous", previous ?: current(line))
+                }.toString())
             suspend fun Device.sections() = shopping(week).getValue("sections").jsonArray.map { it.jsonPrimitive.content }
             suspend fun section(device: Device, name: String, range: ShoppingWeek = week) = device.line(range, name)["section"]
 
@@ -808,9 +835,21 @@ class PostgresIntegrationTest {
             assertEquals(HttpStatusCode.NotFound, assign(foreign, onion, null).status)
             assertEquals(HttpStatusCode.Forbidden, assign(Device(client, parent.cookie, "wrong"), onion, null).status)
             for (name in listOf("", " ", "a".repeat(121))) assertEquals(HttpStatusCode.BadRequest, assign(parent, onion, name).status)
-            assertEquals(HttpStatusCode.BadRequest,
-                parent.send(HttpMethod.Put, "/api/ingredients/${onion["ingredientId"]}/section", "{}").status)
+            for (body in listOf("{}", """{"section":null}""")) assertEquals(HttpStatusCode.BadRequest,
+                parent.send(HttpMethod.Put, "/api/ingredients/${onion["ingredientId"]}/section", body).status)
             assertEquals(JsonPrimitive("Légumes"), section(parent, "Onion COUNT"))
+
+            // A form that shows an earlier section, or none, cannot replace the newer one.
+            for (seen in listOf(JsonNull, JsonPrimitive("Dairy"))) {
+                assertEquals(HttpStatusCode.Conflict, assign(partner, onion, "Frozen", previous = seen).status)
+                assertEquals(HttpStatusCode.Conflict, assign(partner, onion, null, previous = seen).status)
+            }
+            assertEquals(JsonPrimitive("Légumes"), section(parent, "Onion COUNT"))
+            val statuses = coroutineScope {
+                listOf(parent to "Frozen", partner to "Bakery")
+                    .map { (device, name) -> async { assign(device, onion, name, previous = JsonPrimitive("Légumes")).status } }.awaitAll()
+            }
+            assertEquals(setOf(HttpStatusCode.OK, HttpStatusCode.Conflict), statuses.toSet())
             assertEquals(emptyList(), foreign.sections())
         }
     }

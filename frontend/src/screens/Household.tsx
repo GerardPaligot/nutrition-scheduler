@@ -6,7 +6,8 @@ import { Choice, Form, TextInput } from '../components/fields';
 import { Loaded } from '../components/Loaded';
 import { Button, Empty, Message, Panel, Status } from '../components/ui';
 import { queries, useSave, useSession } from '../data';
-import { errorMessage, type MemberRole, type PairedDevice, type PairingKey } from '../scripts/api';
+import { errorMessage, isOutdated, type HouseholdMember, type MemberRole, type PairedDevice, type PairingKey } from '../scripts/api';
+import { useDraft } from '../useDraft';
 
 export function Household() {
   const { managesDevices } = useSession();
@@ -14,18 +15,37 @@ export function Household() {
 }
 
 const roles: { value: MemberRole; label: string }[] = [{ value: 'ADULT', label: 'Adult' }, { value: 'CHILD', label: 'Child' }];
-const newMember: { id?: number; name: string; role: MemberRole } = { name: '', role: 'ADULT' };
+const newMember: { name: string; role: MemberRole } = { name: '', role: 'ADULT' };
 
 function Members() {
   const members = useQuery(queries.members);
   const save = useSave('member');
-  const [form, setForm] = useState(newMember);
+  const [edited, setEdited] = useState<HouseholdMember>();
+  // Follow a refresh of the list, so that an untouched form shows what another device saved.
+  const member = members.data?.find(({ id }) => id === edited?.id) ?? edited;
+  const { name: savedName, role: savedRole } = member ?? newMember;
+  const draft = useDraft({ name: savedName, role: savedRole, previous: { name: savedName, role: savedRole } });
+  const form = draft.value;
   const name = useRef<HTMLInputElement>(null);
 
+  /** Starts with the saved values of a member, or with an empty form. */
+  function startForm(next?: HouseholdMember) {
+    setEdited(next);
+    draft.reset();
+    save.reset();
+  }
+
   function saveMember() {
-    const { id, ...body } = form;
-    save.mutate(id === undefined ? { path: '/members', method: 'POST', body } : { path: `/members/${id}`, method: 'PUT', body },
-      { onSuccess: () => setForm(newMember) });
+    const { previous, ...body } = form;
+    save.mutate(member ? { path: `/members/${member.id}`, method: 'PUT', body: { ...body, previous } } : { path: '/members', method: 'POST', body },
+      { onSuccess: () => startForm() });
+  }
+
+  async function reload() {
+    if (!(await members.refetch()).isSuccess) return;
+    draft.reset();
+    save.reset();
+    name.current?.focus();
   }
 
   return (
@@ -38,7 +58,7 @@ function Members() {
               <span className="text-sm text-muted">{member.role === 'ADULT' ? 'Adult' : 'Child'}</span>
               <Button
                 aria-label={`Edit ${member.name}`} disabled={save.isPending}
-                onClick={() => { save.reset(); setForm(member); name.current?.focus(); }}
+                onClick={() => { startForm(member); name.current?.focus(); }}
               ><Pencil aria-hidden="true" />Edit</Button>
             </li>
           ))}
@@ -49,12 +69,13 @@ function Members() {
         <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(8rem,1fr)_auto]">
           <TextInput
             label="Name" name="name" ref={name} maxLength={120} required value={form.name}
-            onChange={(event) => setForm({ ...form, name: event.target.value })}
+            onChange={(event) => draft.change(() => ({ name: event.target.value }))}
           />
-          <Choice label="Role" options={roles} value={form.role} onChange={(role) => setForm({ ...form, role: role as MemberRole })} />
+          <Choice label="Role" options={roles} value={form.role} onChange={(role) => draft.change(() => ({ role: role as MemberRole }))} />
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" look="primary" disabled={save.isPending}>{form.id === undefined ? 'Add member' : 'Save member'}</Button>
-            {form.id !== undefined && <Button disabled={save.isPending} onClick={() => { save.reset(); setForm(newMember); }}>Cancel</Button>}
+            <Button type="submit" look="primary" disabled={save.isPending}>{member ? 'Save member' : 'Add member'}</Button>
+            {member && <Button disabled={save.isPending} onClick={() => startForm()}>Cancel</Button>}
+            {member && isOutdated(save.error) && <Button disabled={save.isPending} onClick={() => void reload()}>Reload member</Button>}
           </div>
         </div>
       </Form>

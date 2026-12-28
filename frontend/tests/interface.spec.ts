@@ -1,4 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test';
+import { readdirSync, readFileSync } from 'node:fs';
 import { apiSession, chooseOption, confirmRemoval, household, pairDevice } from './fixtures';
 
 const phoneScreen = { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true };
@@ -228,6 +229,137 @@ test('unsaved batch input survives when another device cooks the batch', async (
   await card.getByRole('button', { name: 'Reload batch' }).click();
   await expect(page).toHaveURL(new RegExp(`#cooking/2026-04-14/${meal.batchId}$`));
   await expect(card).toContainText('Cooked yield: 3 portions · 1 allocated · 2 unassigned');
+});
+
+test('an unsaved cooked yield survives when another device changes the batch', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { write, recipe, member } = await seed(page, baseURL!);
+  const { batchId } = await write('POST', '/planner/meals', {
+    date: '2026-04-20', slot: 'DINNER', recipeId: recipe.id, dinerIds: [member.id], newCookDate: '2026-04-20',
+  });
+  await page.goto(`/#cooking/2026-04-20/${batchId}`);
+  const card = page.locator('.batch-card').filter({ hasText: recipe.name });
+  await card.getByText('Mark cooked', { exact: true }).click();
+  const cookedYield = card.getByRole('textbox', { name: 'Cooked yield' });
+  await cookedYield.fill('7');
+
+  const saved = async () => (await page.request.get(`/api/batches/${batchId}`)).json();
+  await write('PUT', `/batches/${batchId}`, { cookDate: '2026-04-20', fixedYield: 5, version: (await saved()).version });
+  const refreshed = page.waitForResponse((response) => response.url().includes('/api/batches?week='));
+  await returnToPage(page);
+  await refreshed;
+  await expect(cookedYield).toHaveValue('7');
+
+  await card.getByRole('button', { name: 'Save cooked batch' }).click();
+  await expect(card.getByRole('alert')).toContainText('This batch changed.');
+  await expect(cookedYield).toHaveValue('7');
+  expect(await saved()).toMatchObject({ fixedYield: 5, cookedYield: null });
+  await card.getByRole('button', { name: 'Reload batch' }).click();
+  await expect(card).toContainText('Planned yield: 5 portions');
+  await expect(cookedYield).toHaveValue('5');
+});
+
+test('unsaved member input survives when another device changes the member', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { write, member } = await seed(page, baseURL!);
+  const saved = async () => (await (await page.request.get('/api/members')).json()).find(({ id }: { id: number }) => id === member.id);
+  const saveElsewhere = async (name: string, role: string) => {
+    const { id, ...previous } = await saved();
+    await write('PUT', `/members/${id}`, { name, role, previous });
+    await returnToPage(page);
+    await expect(page.getByRole('listitem').filter({ hasText: name })).toContainText(role === 'ADULT' ? 'Adult' : 'Child');
+  };
+  await page.goto('/#household');
+  await page.getByRole('button', { name: `Edit ${member.name}` }).click();
+  const name = page.getByLabel('Name', { exact: true });
+  await expect(name).toHaveValue(member.name);
+
+  // An untouched form follows the other device.
+  await saveElsewhere(`${member.name} Sasha`, 'ADULT');
+  await expect(name).toHaveValue(`${member.name} Sasha`);
+  await name.fill(`${member.name} Alexis`);
+  await saveElsewhere(`${member.name} Robin`, 'CHILD');
+  await expect(name).toHaveValue(`${member.name} Alexis`);
+
+  await page.getByRole('button', { name: 'Save member' }).click();
+  await expect(page.getByRole('status')).toContainText('changed on another device');
+  await expect(name).toHaveValue(`${member.name} Alexis`);
+  expect(await saved()).toMatchObject({ name: `${member.name} Robin`, role: 'CHILD' });
+  await page.getByRole('button', { name: 'Reload member' }).click();
+  await expect(name).toHaveValue(`${member.name} Robin`);
+  await expect(page.getByRole('combobox', { name: 'Role' })).toHaveText('Child');
+  await name.fill(`${member.name} Alexis`);
+  await page.getByRole('button', { name: 'Save member' }).click();
+  await expect(page.getByRole('button', { name: `Edit ${member.name} Alexis` })).toBeVisible();
+});
+
+test('unsaved section input survives when another device changes the section', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { write, member } = await seed(page, baseURL!);
+  const ingredient = `Section of ${member.name}`;
+  const recipe = await write('POST', '/recipes', {
+    name: `Soup with ${ingredient}`, basePortions: 1, ingredients: [{ name: ingredient, quantity: '1', unit: 'COUNT' }],
+  });
+  await write('POST', '/planner/meals', {
+    date: '2027-09-06', slot: 'LUNCH', recipeId: recipe.id, dinerIds: [member.id], newCookDate: '2027-09-06',
+  });
+  const saved = async () => (await (await page.request.get('/api/shopping?start=2027-09-06&end=2027-09-12')).json())
+    .ingredients.find((line: { name: string }) => line.name === ingredient);
+  await page.goto('/#shopping/2027-09-06/2027-09-12');
+  await page.getByRole('button', { name: `Section: ${ingredient}` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Store section' });
+  const section = dialog.getByLabel('Section');
+  await section.fill(`Typed ${ingredient}`);
+
+  await write('PUT', `/ingredients/${(await saved()).ingredientId}/section`, { section: `Newer ${ingredient}`, previous: null });
+  await returnToPage(page);
+  // The dialog hides the page behind it from assistive technology.
+  await expect(page.getByRole('heading', { name: `Newer ${ingredient}`, includeHidden: true })).toBeVisible();
+  await expect(section).toHaveValue(`Typed ${ingredient}`);
+
+  await dialog.getByRole('button', { name: 'Save section' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('changed on another device');
+  await expect(section).toHaveValue(`Typed ${ingredient}`);
+  expect((await saved()).section).toBe(`Newer ${ingredient}`);
+  await dialog.getByRole('button', { name: 'Reload list' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: `Section: ${ingredient}` }).click();
+  await expect(section).toHaveValue(`Newer ${ingredient}`);
+});
+
+/**
+ * The test of each form in `src/screens/`, in the order of the forms in the file. The test changes the same data on another
+ * device while the form is open. It checks that the form shows the new data, keeps what the user typed, and does not
+ * silently overwrite the other change. A form that saves no data that another device can change has null.
+ */
+const changedElsewhere: Record<string, (string | null)[]> = {
+  'Cooking.tsx': [
+    'interface.spec.ts: unsaved batch input survives when another device cooks the batch',
+    'interface.spec.ts: an unsaved cooked yield survives when another device changes the batch',
+  ],
+  'CopyWeekDialog.tsx': ['copy-week.spec.ts: a meal that another device changed stops the copy until the meals are loaded again'],
+  'Household.tsx': ['interface.spec.ts: unsaved member input survives when another device changes the member'],
+  'ItemDialog.tsx': ['shopping.spec.ts: an added item is edited, ticked, and removed, and the plan does not change it'],
+  'MealDialog.tsx': ['planner.spec.ts: two devices share the same week and a stale editor cannot overwrite a newer meal'],
+  'Pairing.tsx': [null],
+  'RecipeEditor.tsx': ['interface.spec.ts: unsaved recipe input survives a failed request and a refresh, and saving it reports the newer version'],
+  'SectionDialog.tsx': ['interface.spec.ts: unsaved section input survives when another device changes the section'],
+  // The first form only chooses the dates of the list.
+  'Shopping.tsx': [null, 'shopping.spec.ts: a stale quantity at home is rejected and keeps the input'],
+};
+
+test('each form that saves data has a test that changes the data on another device', () => {
+  const screens = new URL('../src/screens/', import.meta.url);
+  const forms = readdirSync(screens)
+    .map((file) => [file, readFileSync(new URL(file, screens), 'utf8').match(/<form\b/gi)?.length ?? 0] as const)
+    .filter(([, count]) => count > 0);
+  expect(Object.fromEntries(forms), 'Add a test for each new form, and its title to changedElsewhere.')
+    .toEqual(Object.fromEntries(Object.entries(changedElsewhere).map(([file, tests]) => [file, tests.length])));
+  for (const entry of Object.values(changedElsewhere).flat()) {
+    if (entry === null) continue;
+    const [spec, ...title] = entry.split(': ');
+    expect(readFileSync(new URL(spec, import.meta.url), 'utf8')).toContain(`\ntest('${title.join(': ')}'`);
+  }
 });
 
 test('a failed request offers another try and a failed refresh keeps the data', async ({ page, baseURL }) => {
