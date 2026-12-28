@@ -6,6 +6,7 @@ import { api, ApiError, type HouseholdMember, type PairedDevice, type Session } 
 import type { Batch, CookingWeek } from './scripts/batch-model';
 import type { CookingGuide } from './scripts/cooking-model';
 import type { CopyPreview } from './scripts/copy-model';
+import type { RecipeHistory } from './scripts/history-model';
 import { mondayOf, type PlannedWeek } from './scripts/planner-model';
 import type { Recipe, RecipeSummary } from './scripts/recipe-model';
 import { shoppingEndpoint, type ShoppingList } from './scripts/shopping-model';
@@ -35,6 +36,8 @@ export const queries = {
   copyPreview: (from: string, to: string) => queryOptions({
     queryKey: ['copy-preview', from, to], queryFn: () => api<CopyPreview>(`/planner/copy?from=${from}&to=${to}`), gcTime: 0,
   }),
+  // An earlier list has old dates. It must not show again after a meal was saved.
+  recipeHistory: queryOptions({ queryKey: ['recipe-history'], queryFn: () => api<RecipeHistory>('/planner/recipes'), gcTime: 0 }),
   cooking: (date?: string) => queryOptions({
     queryKey: ['cooking', weekKey(date)],
     queryFn: () => api<CookingWeek>(weekPath('/batches', date)),

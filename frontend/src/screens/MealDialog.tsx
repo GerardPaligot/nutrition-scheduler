@@ -13,6 +13,7 @@ import {
 } from '../scripts/planner-model';
 import type { RecipeSummary } from '../scripts/recipe-model';
 import { useDraft } from '../useDraft';
+import { historyTitle, RecipeHistoryDialog } from './RecipeHistoryDialog';
 
 /** `opening` counts the times the dialog opened, so that each one starts with a new form. */
 export interface OpenedMeal { opening: number; date: string; slot: MealSlot; meal?: MealAssignment }
@@ -110,6 +111,8 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
   const form = draft.value;
   const change = (patch: Partial<MealForm>) => draft.change(() => patch);
   const [problem, setProblem] = useState('');
+  const [browsing, setBrowsing] = useState(false);
+  const browseButton = useRef<HTMLButtonElement>(null);
   const message = problem || (save.isError ? errorMessage(save.error) : '');
   const pending = save.isPending;
 
@@ -129,6 +132,12 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
   function chooseRecipe(recipe: string) {
     const available = batchOptions(recipe).some((option) => option.value === form.batch);
     change({ recipe, batch: available ? form.batch : noBatch });
+  }
+
+  function browse() {
+    // The list can have a recipe that another device just added, and the select must know its name.
+    void client.invalidateQueries({ queryKey: queries.recipes.queryKey });
+    setBrowsing(true);
   }
 
   function write(method: 'POST' | 'PUT' | 'DELETE') {
@@ -154,10 +163,17 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
           <Choice label="Meal slot" options={slots} value={form.slot} onChange={(next) => change({ slot: next as MealSlot })} />
         </div>
         {!usesCookedBatch && (
-          <Choice
-            label="Recipe" placeholder="Choose a recipe" triggerRef={start} value={form.recipe} onChange={chooseRecipe}
-            options={recipes.map((recipe) => ({ value: String(recipe.id), label: recipe.name }))}
-          />
+          <div className="grid min-w-0 gap-2">
+            <Choice
+              label="Recipe" placeholder="Choose a recipe" triggerRef={start} value={form.recipe} onChange={chooseRecipe}
+              options={recipes.map((recipe) => ({ value: String(recipe.id), label: recipe.name }))}
+            />
+            <Button ref={browseButton} className="justify-self-start" disabled={pending} onClick={browse}>{historyTitle}</Button>
+            <RecipeHistoryDialog
+              open={browsing} opener={browseButton} onClose={() => setBrowsing(false)}
+              onChoose={(recipe) => { chooseRecipe(String(recipe)); setBrowsing(false); }}
+            />
+          </div>
         )}
         <Choice
           label="Cooking batch" triggerRef={usesCookedBatch ? start : undefined} options={batchOptions(form.recipe)}

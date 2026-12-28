@@ -63,7 +63,7 @@ TEST_DATABASE_URL=jdbc:postgresql://127.0.0.1:5433/postgres TEST_DATABASE_USER=p
 docker stop nutrition-test-db
 ```
 
-Each test creates a schema, applies all the Flyway migrations to it, and drops it at the end. The tests send requests to the Ktor application in process. They cover pairing, separation between households, transactions, rejection of stale edits, the cooking guide, copying a week, and shopping list queries.
+Each test creates a schema, applies all the Flyway migrations to it, and drops it at the end. The tests send requests to the Ktor application in process. They cover pairing, separation between households, transactions, rejection of stale edits, the cooking guide, copying a week, the recipe history, and shopping list queries.
 
 They do not cover nginx, the Docker images, the frontend, or the migration of a database that already contains data.
 
@@ -106,7 +106,7 @@ The script uses `HOUSEHOLD_TIMEZONE` from `.env` if you set it there. If the val
 
 `interface.spec.ts` covers what all the screens share: phone navigation at 360 px, the theme, keyboard use of the meal dialog, failed requests, and unsaved input. `cook.spec.ts` replaces the wake lock of the browser, so it does not prove that a real screen stays on. The other files each cover one area of the product.
 
-The smoke test does not cover HTTPS, secure cookies, your other `.env` values, browsers other than Chromium or Chrome, or an upgrade of existing data. It does not compare screenshots or measure color contrast. Look at any visual change yourself, in both themes, on a wide screen and at 360 px. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_DEVICES_SCREENSHOT`, `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, `SMOKE_COOK_SCREENSHOT`, `SMOKE_COPY_SCREENSHOT`, and `SMOKE_SHOPPING_SCREENSHOT` to an absolute file path.
+The smoke test does not cover HTTPS, secure cookies, your other `.env` values, browsers other than Chromium or Chrome, or an upgrade of existing data. It does not compare screenshots or measure color contrast. Look at any visual change yourself, in both themes, on a wide screen and at 360 px. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_DEVICES_SCREENSHOT`, `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, `SMOKE_COOK_SCREENSHOT`, `SMOKE_COPY_SCREENSHOT`, `SMOKE_HISTORY_SCREENSHOT`, and `SMOKE_SHOPPING_SCREENSHOT` to an absolute file path.
 
 ## Where to add a test
 
