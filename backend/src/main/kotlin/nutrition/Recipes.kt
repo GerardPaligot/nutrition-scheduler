@@ -11,11 +11,20 @@ import org.jetbrains.exposed.v1.jdbc.*
 import java.math.BigDecimal
 import java.text.Normalizer
 
+internal object StoreSections : Table("store_sections") {
+    val id = long("id").autoIncrement()
+    val householdId = reference("household_id", Households.id)
+    val name = varchar("name", 120)
+    val canonicalName = text("canonical_name")
+    override val primaryKey = PrimaryKey(id)
+}
+
 internal object Ingredients : Table("ingredients") {
     val id = long("id").autoIncrement()
     val householdId = reference("household_id", Households.id)
     val name = varchar("name", 120)
     val canonicalName = text("canonical_name")
+    val sectionId = optReference("section_id", StoreSections.id)
     override val primaryKey = PrimaryKey(id)
 }
 
@@ -70,7 +79,7 @@ internal data class RecipeDraft(
         if (steps.size > 100) invalid("Enter up to 100 preparation steps.")
         val ingredientInputs = ingredients.map {
             val displayName = requiredName(it.name, "ingredient")
-            IngredientInput(displayName, ingredientKey(displayName), quantityFor(it.quantity, displayName), it.unit)
+            IngredientInput(displayName, catalogKey(displayName), quantityFor(it.quantity, displayName), it.unit)
         }
         val instructions = steps.map {
             val instruction = it.trim()
@@ -110,9 +119,13 @@ internal data class RecipeDetail(
     val version: Long,
 )
 
+// Without a default, a request that omits the key is invalid. Only an explicit null clears the section.
+@Serializable
+private data class IngredientSection(val section: String?)
+
 internal val quantityPattern = Regex("""[0-9]{1,9}(\.[0-9]{1,6})?""")
 
-private fun quantityFor(value: String, name: String): BigDecimal {
+internal fun quantityFor(value: String, name: String): BigDecimal {
     if (!quantityPattern.matches(value)) {
         invalid("Enter a positive quantity for $name with up to six decimal places.")
     }
@@ -121,7 +134,31 @@ private fun quantityFor(value: String, name: String): BigDecimal {
     }
 }
 
-private fun ingredientKey(name: String) = Normalizer.normalize(name, Normalizer.Form.NFC).lowercase()
+private fun catalogKey(name: String) = Normalizer.normalize(name, Normalizer.Form.NFC).lowercase()
+
+/** Finds the section with this name, or saves it. The latest spelling replaces the earlier one, so that a parent can correct it. */
+internal fun sectionId(household: Long, sectionName: String): Long {
+    val key = catalogKey(sectionName)
+    StoreSections.upsert(StoreSections.householdId, StoreSections.canonicalName) {
+        it[householdId] = household
+        it[name] = sectionName
+        it[canonicalName] = key
+    }
+    return StoreSections.select(StoreSections.id)
+        .where { (StoreSections.householdId eq household) and (StoreSections.canonicalName eq key) }.single()[StoreSections.id]
+}
+
+/** The names of the sections that an ingredient or an added item uses. */
+internal fun sectionNames(household: Long): List<String> {
+    val ingredientSections = Ingredients.select(Ingredients.sectionId)
+        .where { (Ingredients.householdId eq household) and Ingredients.sectionId.isNotNull() }
+    return StoreSections.select(StoreSections.name)
+        .where {
+            (StoreSections.householdId eq household) and
+                ((StoreSections.id inSubQuery ingredientSections) or (StoreSections.id inSubQuery itemSections(household)))
+        }
+        .orderBy(StoreSections.canonicalName).map { it[StoreSections.name] }
+}
 
 private fun recipeScope(household: Long, id: Long) =
     (Recipes.householdId eq household) and (Recipes.id eq id)
@@ -143,10 +180,11 @@ internal fun recipeDetail(household: Long, id: Long): RecipeDetail {
 
 internal fun shoppingRecipes(household: Long, recipeIds: Set<Long>): Map<Long, ShoppingRecipe> {
     if (recipeIds.isEmpty()) return emptyMap()
-    val ingredients = (RecipeIngredients innerJoin Ingredients).selectAll()
+    val ingredients = (RecipeIngredients innerJoin Ingredients leftJoin StoreSections).selectAll()
         .where { (RecipeIngredients.householdId eq household) and (RecipeIngredients.recipeId inList recipeIds) }
         .groupBy({ it[RecipeIngredients.recipeId] }, {
-            ShoppingIngredient(it[Ingredients.id], it[Ingredients.name], it[RecipeIngredients.quantity], it[RecipeIngredients.unit])
+            ShoppingIngredient(it[Ingredients.id], it[Ingredients.name], it[RecipeIngredients.quantity], it[RecipeIngredients.unit],
+                it.getOrNull(StoreSections.name))
         })
     return Recipes.select(Recipes.id, Recipes.basePortions)
         .where { (Recipes.householdId eq household) and (Recipes.id inList recipeIds) }
@@ -204,6 +242,21 @@ internal fun Route.recipeRoutes(database: Database, web: WebAccess) {
                 .orderBy(Ingredients.canonicalName).map { it[Ingredients.name] }
         }
         call.respond(names)
+    }
+
+    put("/ingredients/{id}/section") {
+        val access = call.requireHousehold(database, web, write = true)
+        val id = call.resourceId()
+        val name = call.receive<IngredientSection>().section?.let { requiredName(it, "section") }
+        val saved = database.query {
+            val section = name?.let { sectionId(access.householdId, it) }
+            val changed = Ingredients.update({ (Ingredients.householdId eq access.householdId) and (Ingredients.id eq id) }) {
+                it[Ingredients.sectionId] = section
+            }
+            if (changed == 0) missing("Ingredient")
+            section?.let { StoreSections.select(StoreSections.name).where { StoreSections.id eq it }.single()[StoreSections.name] }
+        }
+        call.respond(IngredientSection(saved))
     }
 
     route("/recipes") {
