@@ -416,7 +416,7 @@ class PostgresIntegrationTest {
             val (cookie, csrf) = pair(database, "Main household")
             val (partner, partnerCsrf) = pair(database, "Main household")
             val (foreign, foreignCsrf) = pair(database, "Other household")
-            val batch = planShopping(cookie, csrf, "2030-01-21")
+            val batch = planShopping(client, cookie, csrf, "2030-01-21")
             val week = ShoppingWeek("2030-01-21", "2030-01-27")
 
             suspend fun changeBatch(version: Int, cookDate: String, portions: Int) = assertEquals(HttpStatusCode.OK,
@@ -436,7 +436,7 @@ class PostgresIntegrationTest {
             assertEquals(JsonNull, shoppingLines(cookie, week.copy(end = "2030-01-28")).getValue("Pasta MASS").getValue("atHome"))
 
             // The other household plans the same recipe, but has its own ingredients.
-            planShopping(foreign, foreignCsrf, "2030-01-21")
+            planShopping(client, foreign, foreignCsrf, "2030-01-21")
             assertEquals(JsonNull, shoppingLines(foreign, week).getValue("Pasta MASS").getValue("atHome"))
             assertEquals(HttpStatusCode.NotFound, saveAtHome(foreign, foreignCsrf, week, expected, amount("1", "G")).status)
             assertEquals(HttpStatusCode.NotFound, haveEnough(foreign, foreignCsrf, week, expected).status)
@@ -492,7 +492,7 @@ class PostgresIntegrationTest {
             application { module(database, WebAccess(origin)) }
             val (cookie, csrf) = pair(database, "Main household")
             val (partner, partnerCsrf) = pair(database, "Main household")
-            planShopping(cookie, csrf, "2030-01-21")
+            planShopping(client, cookie, csrf, "2030-01-21")
             val week = ShoppingWeek("2030-01-21", "2030-01-27")
             val unsaved = shoppingLines(cookie, week).getValue("Pasta MASS")
 
@@ -541,6 +541,276 @@ class PostgresIntegrationTest {
                 }.awaitAll()
             }
             assertEquals(listOf(HttpStatusCode.OK, HttpStatusCode.Conflict), firstSaves.map { it.status }.sortedBy { it.value })
+        }
+    }
+
+    @Test
+    fun `a tick is shared by the devices of one household and range and follows the plan`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val parent = device(database, "Main household")
+            val partner = device(database, "Main household")
+            val foreign = device(database, "Other household")
+            val batch = parent.planShopping("2030-01-21")
+            foreign.planShopping("2030-01-21")
+            val week = ShoppingWeek("2030-01-21", "2030-01-27")
+            var version = 1
+            suspend fun cookFor(portions: Int, cookDate: String = "2030-01-21") = assertEquals(HttpStatusCode.OK,
+                parent.send(HttpMethod.Put, "/api/batches/$batch",
+                    """{"cookDate":"$cookDate","fixedYield":$portions,"version":${version++}}""").status)
+            suspend fun pasta(device: Device = parent, range: ShoppingWeek = week) = device.line(range, "Pasta MASS")
+
+            val initial = pasta()
+            assertFalse(initial.flag("ticked"))
+            assertEquals(HttpStatusCode.OK, parent.tick(week, initial, ticked = false).status)
+            val ticked = parent.tick(week, initial)
+            assertEquals(HttpStatusCode.OK, ticked.status)
+            assertEquals(JsonObject(initial + ("ticked" to JsonPrimitive(true))), ticked.jsonObject())
+            assertEquals(ticked.jsonObject(), pasta(partner))
+            assertEquals(HttpStatusCode.OK, partner.tick(week, initial).status)
+            assertFalse(parent.line(week, "Onion MASS").flag("ticked"))
+            assertFalse(pasta(range = week.copy(end = "2030-01-28")).flag("ticked"))
+            assertFalse(pasta(foreign).flag("ticked"))
+
+            cookFor(6)
+            assertTrue(pasta().flag("ticked"))
+            // A second tick of a smaller quantity does not forget that 800 g were bought.
+            assertEquals(HttpStatusCode.OK, partner.tick(week, pasta()).status)
+            cookFor(12)
+            assertTrue(pasta().flag("ticked"))
+            cookFor(15)
+            val grown = pasta(partner)
+            assertFalse(grown.flag("ticked"))
+
+            // This device still shows 800 g, so the parent did not see that 1 kg is needed.
+            assertEquals(HttpStatusCode.Conflict, parent.tick(week, initial).status)
+            assertFalse(pasta().flag("ticked"))
+            assertEquals(HttpStatusCode.OK, parent.tick(week, grown).status)
+            cookFor(15, "2030-02-04")
+            assertEquals(HttpStatusCode.NotFound, parent.tick(week, grown).status)
+            assertEquals(HttpStatusCode.NotFound, parent.tick(week, grown, ticked = false).status)
+            cookFor(15)
+            assertTrue(pasta().flag("ticked"))
+
+            // Unticking needs no current quantity.
+            val unticked = partner.tick(week, initial, ticked = false)
+            assertEquals(HttpStatusCode.OK, unticked.status)
+            assertFalse(unticked.jsonObject().flag("ticked"))
+            assertFalse(pasta().flag("ticked"))
+
+            assertEquals(HttpStatusCode.NotFound, foreign.tick(week, grown).status)
+            assertEquals(HttpStatusCode.Forbidden, Device(client, parent.cookie, "wrong").tick(week, grown).status)
+            assertEquals(HttpStatusCode.BadRequest, parent.tick(ShoppingWeek(week.end, week.start), grown).status)
+            assertFalse(pasta().flag("ticked"))
+        }
+    }
+
+    @Test
+    fun `a change of the quantity at home keeps or removes a tick by what is left to buy`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val parent = device(database, "Main household")
+            val batch = parent.planShopping("2030-01-21")
+            val week = ShoppingWeek("2030-01-21", "2030-01-27")
+            suspend fun atHome(quantity: String): JsonObject {
+                val line = parent.line(week, "Pasta MASS")
+                val saved = parent.send(HttpMethod.Put, "/api/shopping/at-home",
+                    JsonObject(lineRequest(week, line) + ("atHome" to amount(quantity, "G"))).toString())
+                assertEquals(HttpStatusCode.OK, saved.status)
+                return saved.jsonObject().also { assertEquals(it, parent.line(week, "Pasta MASS")) }
+            }
+            parent.tick(week, atHome("300"))
+            assertTrue(atHome("300").flag("ticked"))
+            assertTrue(atHome("400").flag("ticked"))
+            assertFalse(atHome("399").flag("ticked"))
+            assertTrue(atHome("400").flag("ticked"))
+
+            // The pasta that was bought is now at home, so the tick does not cover it a second time.
+            val credited = parent.send(HttpMethod.Post, "/api/shopping/have-enough", JsonObject(
+                lineRequest(week, parent.line(week, "Pasta MASS")) + ("required" to amount("800", "G"))).toString()).jsonObject()
+            assertTrue(credited.flag("ticked"))
+            assertEquals(HttpStatusCode.OK, parent.send(HttpMethod.Put, "/api/batches/$batch",
+                """{"cookDate":"2030-01-21","fixedYield":15,"version":1}""").status)
+            val grown = parent.line(week, "Pasta MASS")
+            assertEquals(amount("200", "G"), grown.getValue("toBuy"))
+            assertFalse(grown.flag("ticked"))
+        }
+    }
+
+    @Test
+    fun `quick first writes on one list are all saved`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val phone = device(database, "Main household")
+            val partner = device(database, "Main household")
+            phone.planShopping("2030-01-21")
+            // Each range is a new list, so the first writes also race to create it.
+            for (day in 21..30) {
+                val list = ShoppingWeek("2030-01-21", "2030-01-$day")
+                val (pasta, onion, onionWeight) = listOf("Pasta MASS", "Onion COUNT", "Onion MASS").map { phone.line(list, it) }
+                val responses = coroutineScope {
+                    listOf(
+                        async { phone.tick(list, pasta) }, async { phone.tick(list, onion) }, async { phone.tick(list, onionWeight) },
+                        async { partner.tick(list, pasta) }, async { partner.addItem(list, "Milk", section = "Dairy") },
+                        async { phone.addItem(list, "Soap", section = "dairy") },
+                    ).awaitAll()
+                }
+                assertEquals(List(4) { HttpStatusCode.OK } + List(2) { HttpStatusCode.Created }, responses.map { it.status })
+                val saved = partner.shopping(list)
+                assertTrue(saved.objects("ingredients").all { it.flag("ticked") })
+                assertEquals(setOf("Milk", "Soap"), saved.objects("items").map { it.text("name") }.toSet())
+                assertEquals(1, saved.objects("items").map { it.text("section") }.toSet().size)
+            }
+        }
+    }
+
+    @Test
+    fun `added items are edited ticked and removed apart from the plan`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val parent = device(database, "Main household")
+            val partner = device(database, "Main household")
+            val foreign = device(database, "Other household")
+            val week = ShoppingWeek("2030-01-21", "2030-01-27")
+            suspend fun edit(device: Device, item: JsonObject, name: String, amount: JsonObject?, section: String? = null, sectionChanged: Boolean = true) =
+                device.send(HttpMethod.Put, "/api/shopping/items/${item["id"]}", buildJsonObject {
+                    put("name", name)
+                    put("amount", amount ?: JsonNull)
+                    put("section", section)
+                    put("sectionChanged", sectionChanged)
+                    put("version", item.getValue("version"))
+                }.toString())
+            suspend fun tick(device: Device, item: JsonObject, ticked: Boolean) =
+                device.send(HttpMethod.Put, "/api/shopping/items/${item["id"]}/tick", """{"ticked":$ticked}""")
+            suspend fun remove(device: Device, item: JsonObject) =
+                device.send(HttpMethod.Delete, "/api/shopping/items/${item["id"]}?version=${item["version"]}", "")
+
+            val created = parent.addItem(week, " Milk ", amount("1.50", "L"), "Dairy")
+            assertEquals(HttpStatusCode.Created, created.status)
+            val milk = created.jsonObject()
+            assertEquals(JsonObject(mapOf("id" to milk.getValue("id"), "name" to JsonPrimitive("Milk"), "amount" to amount("1.5", "L"),
+                "section" to JsonPrimitive("Dairy"), "ticked" to JsonPrimitive(false), "version" to JsonPrimitive(1))), milk)
+            val soap = parent.addItem(week, "Dish soap").jsonObject()
+            assertEquals(listOf<JsonElement>(JsonNull, JsonNull), listOf(soap["amount"], soap["section"]))
+            assertEquals(listOf(milk, soap), partner.shopping(week).objects("items"))
+            assertTrue(parent.shopping(week.copy(end = "2030-01-28")).objects("items").isEmpty())
+            assertTrue(foreign.shopping(week).objects("items").isEmpty())
+
+            // The partner ticks the item while the form of the parent is open.
+            val tickedMilk = tick(partner, milk, true)
+            assertEquals(HttpStatusCode.OK, tickedMilk.status)
+            assertEquals(JsonObject(milk + ("ticked" to JsonPrimitive(true))), tickedMilk.jsonObject())
+            val edited = edit(parent, milk, "Oat milk", null)
+            assertEquals(HttpStatusCode.OK, edited.status)
+            val oatMilk = edited.jsonObject()
+            assertEquals(JsonObject(milk + mapOf("name" to JsonPrimitive("Oat milk"), "amount" to JsonNull, "section" to JsonNull,
+                "ticked" to JsonPrimitive(true), "version" to JsonPrimitive(2))), oatMilk)
+            assertEquals(HttpStatusCode.Conflict, edit(partner, milk, "Soy milk", null).status)
+            assertEquals(HttpStatusCode.Conflict, remove(partner, milk).status)
+
+            val batch = parent.planShopping("2030-01-21")
+            assertEquals(listOf(oatMilk, soap), parent.shopping(week).objects("items"))
+            assertEquals(HttpStatusCode.OK, parent.send(HttpMethod.Put, "/api/batches/$batch",
+                """{"cookDate":"2030-02-04","fixedYield":null,"version":1}""").status)
+            assertTrue(parent.shopping(week).objects("ingredients").isEmpty())
+            assertEquals(listOf(oatMilk, soap), parent.shopping(week).objects("items"))
+
+            assertEquals(HttpStatusCode.NotFound, edit(foreign, oatMilk, "Mine", null).status)
+            assertEquals(HttpStatusCode.NotFound, tick(foreign, oatMilk, false).status)
+            assertEquals(HttpStatusCode.NotFound, remove(foreign, oatMilk).status)
+            val forged = Device(client, parent.cookie, "wrong")
+            for (response in listOf(forged.addItem(week, "Forged"), edit(forged, oatMilk, "Forged", null), tick(forged, oatMilk, false),
+                remove(forged, oatMilk))) assertEquals(HttpStatusCode.Forbidden, response.status)
+
+            for (name in listOf("", "  ", "a".repeat(121), "a\nb")) {
+                assertEquals(HttpStatusCode.BadRequest, parent.addItem(week, name).status, name)
+                assertEquals(HttpStatusCode.BadRequest, edit(parent, oatMilk, name, null).status, name)
+            }
+            for (invalid in listOf(amount("0", "G"), amount("-1", "G"), amount("1,5", "L"), amount("0.1234567", "L"), amount("1", "POUND"))) {
+                assertEquals(HttpStatusCode.BadRequest, parent.addItem(week, "Milk", invalid).status, "$invalid")
+                assertEquals(HttpStatusCode.BadRequest, edit(parent, oatMilk, "Milk", invalid).status, "$invalid")
+            }
+            assertEquals(HttpStatusCode.BadRequest, parent.addItem(week, "Milk", section = " ").status)
+            assertEquals(HttpStatusCode.BadRequest, parent.addItem(ShoppingWeek(week.end, week.start), "Milk").status)
+            assertEquals(HttpStatusCode.BadRequest, parent.send(HttpMethod.Post, "/api/shopping/items",
+                """{"start":"${week.start}","end":"${week.end}","name":"Milk","section":null}""").status)
+            assertEquals(HttpStatusCode.BadRequest,
+                parent.send(HttpMethod.Delete, "/api/shopping/items/${oatMilk["id"]}", "").status)
+            assertEquals(listOf(oatMilk, soap), parent.shopping(week).objects("items"))
+
+            assertFalse(tick(parent, oatMilk, false).jsonObject().flag("ticked"))
+            assertEquals(HttpStatusCode.NoContent, remove(partner, oatMilk).status)
+            assertEquals(listOf(soap), parent.shopping(week).objects("items"))
+            assertEquals(HttpStatusCode.NotFound, edit(parent, oatMilk, "Milk", null).status)
+            assertEquals(HttpStatusCode.NotFound, tick(parent, oatMilk, true).status)
+            assertEquals(HttpStatusCode.NotFound, remove(parent, oatMilk).status)
+
+            // Another device corrects the spelling. A form with the old one renames the section only if the parent changed it.
+            val butter = parent.addItem(week, "Butter", section = "DAIRY").jsonObject()
+            assertEquals("Dairy", partner.addItem(week, "Cream", section = "Dairy").jsonObject().text("section"))
+            val salted = edit(parent, butter, "Salted butter", null, "DAIRY", sectionChanged = false).jsonObject()
+            assertEquals(listOf("Salted butter", "Dairy"), listOf(salted.text("name"), salted.text("section")))
+            assertEquals("dairy", edit(parent, salted, "Butter", null, "dairy").jsonObject().text("section"))
+        }
+    }
+
+    @Test
+    fun `the section of an ingredient is remembered and private to its household`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val parent = device(database, "Main household")
+            val partner = device(database, "Main household")
+            val foreign = device(database, "Other household")
+            parent.planShopping("2030-01-21")
+            foreign.planShopping("2030-01-21")
+            val week = ShoppingWeek("2030-01-21", "2030-01-27")
+            val longer = ShoppingWeek("2030-01-14", "2030-01-27")
+            suspend fun assign(device: Device, line: JsonObject, section: String?) =
+                device.send(HttpMethod.Put, "/api/ingredients/${line["ingredientId"]}/section", buildJsonObject { put("section", section) }.toString())
+            suspend fun Device.sections() = shopping(week).getValue("sections").jsonArray.map { it.jsonPrimitive.content }
+            suspend fun section(device: Device, name: String, range: ShoppingWeek = week) = device.line(range, name)["section"]
+
+            val onion = parent.line(week, "Onion COUNT")
+            val pasta = parent.line(week, "Pasta MASS")
+            assertEquals(JsonNull, onion["section"])
+            val assigned = assign(parent, onion, " Légumes ")
+            assertEquals(HttpStatusCode.OK, assigned.status)
+            assertEquals("""{"section":"Légumes"}""", assigned.bodyAsText())
+            for (name in listOf("Onion COUNT", "Onion MASS")) assertEquals(JsonPrimitive("Légumes"), section(partner, name, longer))
+            assertEquals(JsonNull, section(foreign, "Onion COUNT"))
+            assertEquals(emptyList(), foreign.sections())
+
+            // Another case, and the decomposed form of the accent.
+            assertEquals("le\u0301GUMES", assign(partner, pasta, "le\u0301GUMES").jsonObject().text("section"))
+            // The latest spelling renames the section, so a parent can correct it.
+            assertEquals("Légumes", parent.addItem(week, "Leeks", section = "Légumes").jsonObject().text("section"))
+            assertEquals(JsonPrimitive("Légumes"), section(partner, "Pasta MASS"))
+            assertEquals(listOf("Légumes"), parent.sections())
+
+            // A later recipe with the same ingredient uses the same catalog entry.
+            val recipe = parent.recipe("Onion soup", "ONION")
+            val diner = parent.member("Max")
+            parent.meal(MealDraft("2030-03-04", MealSlot.DINNER, recipe, listOf(diner), newCookDate = "2030-03-04"))
+            val later = ShoppingWeek("2030-03-04", "2030-03-10")
+            assertEquals(JsonPrimitive("Légumes"), section(parent, "Onion MASS", later))
+            assertEquals(HttpStatusCode.OK, parent.send(HttpMethod.Put, "/api/recipes/$recipe",
+                """{"name":"Soup","basePortions":10,"version":1,"ingredients":[{"name":"onion","quantity":"2","unit":"KG"}]}""").status)
+            assertEquals(JsonPrimitive("Légumes"), section(parent, "Onion MASS", later))
+
+            assertEquals(HttpStatusCode.OK, assign(parent, pasta, "Dry food").status)
+            assertEquals(listOf("Dry food", "Légumes"), parent.sections())
+            assertEquals("""{"section":null}""", assign(parent, pasta, null).bodyAsText())
+            assertEquals(JsonNull, section(partner, "Pasta MASS"))
+            assertEquals(listOf("Légumes"), parent.sections())
+
+            assertEquals(HttpStatusCode.NotFound, assign(foreign, onion, "Theirs").status)
+            assertEquals(HttpStatusCode.NotFound, assign(foreign, onion, null).status)
+            assertEquals(HttpStatusCode.Forbidden, assign(Device(client, parent.cookie, "wrong"), onion, null).status)
+            for (name in listOf("", " ", "a".repeat(121))) assertEquals(HttpStatusCode.BadRequest, assign(parent, onion, name).status)
+            assertEquals(HttpStatusCode.BadRequest,
+                parent.send(HttpMethod.Put, "/api/ingredients/${onion["ingredientId"]}/section", "{}").status)
+            assertEquals(JsonPrimitive("Légumes"), section(parent, "Onion COUNT"))
+            assertEquals(emptyList(), foreign.sections())
         }
     }
 
@@ -767,6 +1037,36 @@ class PostgresIntegrationTest {
                 """{"cookDate":${current["cookDate"]},"cookedYield":$portions,"version":${current["version"]}}""").status)
         }
 
+        suspend fun planShopping(date: String) = this@PostgresIntegrationTest.planShopping(client, cookie, csrf, date)
+
+        suspend fun shopping(week: ShoppingWeek): JsonObject {
+            val response = get("/api/shopping?start=${week.start}&end=${week.end}")
+            assertEquals(HttpStatusCode.OK, response.status)
+            return response.jsonObject()
+        }
+
+        /** The line with this ingredient name and family. */
+        suspend fun line(week: ShoppingWeek, name: String) =
+            shopping(week).objects("ingredients").single { "${it.text("name")} ${it.text("family")}" == name }
+
+        /** Ticks the quantity that [line] shows. */
+        suspend fun tick(week: ShoppingWeek, line: JsonObject, ticked: Boolean = true) =
+            send(HttpMethod.Put, "/api/shopping/tick", buildJsonObject {
+                put("start", week.start)
+                put("end", week.end)
+                for (key in listOf("ingredientId", "family", "toBuy")) put(key, line.getValue(key))
+                put("ticked", ticked)
+            }.toString())
+
+        suspend fun addItem(week: ShoppingWeek, name: String, amount: JsonObject? = null, section: String? = null) =
+            send(HttpMethod.Post, "/api/shopping/items", buildJsonObject {
+                put("start", week.start)
+                put("end", week.end)
+                put("name", name)
+                put("amount", amount ?: JsonNull)
+                put("section", section)
+            }.toString())
+
         suspend fun week(date: String) = get("/api/planner?week=$date").jsonObject().objects("meals")
 
         suspend fun batches(date: String) = get("/api/batches?week=$date").jsonObject().objects("batches")
@@ -804,7 +1104,7 @@ class PostgresIntegrationTest {
     }
 
     /** Plans twelve portions that need 800 g of pasta, and onions both by count and by weight. Returns the batch ID. */
-    private suspend fun ApplicationTestBuilder.planShopping(cookie: String, csrf: String, date: String): Long {
+    private suspend fun planShopping(client: HttpClient, cookie: String, csrf: String, date: String): Long {
         suspend fun create(path: String, body: String): JsonObject {
             val response = client.post(path) {
                 writeHeaders(origin, cookie, csrf)
@@ -900,5 +1200,7 @@ private suspend fun HttpResponse.jsonObject() = Json.parseToJsonElement(bodyAsTe
 private fun JsonObject.long(key: String) = getValue(key).jsonPrimitive.long
 
 private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
+
+private fun JsonObject.flag(key: String) = getValue(key).jsonPrimitive.boolean
 
 private fun JsonObject.objects(key: String) = getValue(key).jsonArray.map { it.jsonObject }

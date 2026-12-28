@@ -45,12 +45,13 @@ The backend is one Kotlin package, with one file per feature. A feature file hol
 | [`Main.kt`](../../backend/src/main/kotlin/nutrition/Main.kt) | Startup, configuration, JSON and error handling, `/api/health`, and registration of the feature routes. |
 | [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt) | Households, paired devices, pairing keys, `provision`, and `manager-key`. It serves `/api/session`, `/api/pair`, and `/api/devices`, and defines helpers that the other files share: `requireHousehold`, `Database.query`, and `ApiError`. |
 | [`Members.kt`](../../backend/src/main/kotlin/nutrition/Members.kt) | Household members under `/api/members`. It also defines the shared helpers `requiredName`, `resourceId`, and `missing`. |
-| [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) | Recipes and the ingredient catalog under `/api/recipes` and `/api/ingredients`. It also builds the recipe snapshot of a cooked batch and loads recipes for the shopping list and the cooking guide. |
+| [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) | Recipes and the ingredient catalog under `/api/recipes` and `/api/ingredients`, with the store section of each ingredient. It also builds the recipe snapshot of a cooked batch and loads recipes for the shopping list and the cooking guide. |
 | [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt) | Weekly meals, diners, and links from meals to batches under `/api/planner`. `PlannerCalendar` determines today's date and the start of a week. |
 | [`WeekCopy.kt`](../../backend/src/main/kotlin/nutrition/WeekCopy.kt) | `/api/planner/copy`: the preview of an earlier week's meals, and their copy to another week. |
 | [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) | Cooking batches under `/api/batches`: portion totals, the cooking guide, planned edits, row locks, and the change to cooked. |
-| [`Shopping.kt`](../../backend/src/main/kotlin/nutrition/Shopping.kt) | `/api/shopping`: the date range, the batches and meals that the list uses, and the saved quantities at home. |
-| [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) | Scaling, unit conversion, totals, and quantities to buy for ingredients, for the shopping list and the cooking guide. It has no database or HTTP code. |
+| [`Shopping.kt`](../../backend/src/main/kotlin/nutrition/Shopping.kt) | `/api/shopping`: the date range, the batches and meals that the list uses, the saved quantities at home, and the ticks of ingredients. |
+| [`ShoppingItems.kt`](../../backend/src/main/kotlin/nutrition/ShoppingItems.kt) | `/api/shopping/items`: the items that a parent adds to a list, with their ticks. |
+| [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) | Scaling, unit conversion, totals, quantities to buy, and the tick rule for ingredients, for the shopping list and the cooking guide. It has no database or HTTP code. |
 
 `Database.query` runs each JDBC transaction on `Dispatchers.IO`. Reads that combine several queries set the `REPEATABLE READ` isolation level, so that a concurrent edit cannot mix old and new rows.
 
@@ -69,7 +70,7 @@ The interface is a single page built with React, Base UI, Tailwind CSS, and TanS
 | [`theme.ts`](../../frontend/src/theme.ts), [`storage.ts`](../../frontend/src/storage.ts) | Theme choice, and the preferences that the browser keeps on the device. |
 | [`styles.css`](../../frontend/src/styles.css) | Colors of both themes as CSS variables, and the names that Tailwind uses for them. |
 | [`components/`](../../frontend/src/components/) | Shared building blocks: actions, panels, status labels, messages, fields, the dialog frame, and removal questions. |
-| [`screens/`](../../frontend/src/screens/) | One file per screen, and one for each of the two planner dialogs. |
+| [`screens/`](../../frontend/src/screens/) | One file per screen, and one for each dialog of the planner and the shopping list. |
 | [`scripts/api.ts`](../../frontend/src/scripts/api.ts) | `fetch` wrapper that sends the CSRF token and turns error responses into `ApiError`. It also defines the session, device, and member types. |
 | [`scripts/*-model.ts`](../../frontend/src/scripts/) | API types and pure functions. |
 
@@ -87,7 +88,7 @@ Each kind of state has one owner:
 ### Rules for a screen
 
 - **Read** with a query from `data.ts`, and show it with [`Loaded`](../../frontend/src/components/Loaded.tsx). It handles the loading state, the failed state with **Try again**, and a failed refresh that keeps the visible data.
-- **Write** with `useSave`. After each successful write it refreshes the queries on screen that `affected` lists for that kind of change. Add a query there when a screen shows data that its own writes can change. Queries also refresh when their screen opens and when the user returns to the page. There is no polling.
+- **Write** with `useSave`. After each successful write it refreshes the queries on screen that `affected` lists for that kind of change. Pass `onSaved` to put the answer in the query data before that refresh, as `useEntrySave` in `Shopping.tsx` does for ticks and quantities at home. Add a query there when a screen shows data that its own writes can change. Queries also refresh when their screen opens and when the user returns to the page. There is no polling.
 - **Edit** saved data with `useDraft`. An untouched form follows the server. The first edit copies the server value and its `version`. A refresh therefore cannot erase typing, and a later save still gets a 409 when another device saved first.
 - **Cooking cards** go one step further. `Cooking` in [`Cooking.tsx`](../../frontend/src/screens/Cooking.tsx) keeps the whole batch as it was at the first edit, because another device can move or cook that batch in the meantime. It keeps this input above the week, so that it follows a batch whose cook date moves to another week.
 - **Validate** in `Form` from [`fields.tsx`](../../frontend/src/components/fields.tsx). Base UI keeps the value of a select or a number field in a hidden input, where a browser message is easy to miss. Report those problems with `check`.
@@ -97,16 +98,19 @@ Each kind of state has one owner:
 
 The tables are defined by the [migrations](../../backend/src/main/resources/db/migration/).
 
-- A **household** has devices, pairing keys, members, ingredients, recipes, meal assignments, cooking batches, and shopping lists. A device opens the planner. A member eats meals. The two are not linked.
+- A **household** has devices, pairing keys, members, ingredients, store sections, recipes, meal assignments, cooking batches, and shopping lists. A device opens the planner. A member eats meals. The two are not linked.
 - A **device** is a browser that used a pairing key. The database stores a hash of its token, and its CSRF token. It stays paired until a managing device removes it, or until its cookie is 400 days old. Each page load renews the cookie.
 - A **pairing key** works once, for ten minutes. The database stores only its hash. A key from `provision` or `manager-key` pairs a managing device, which can pair and remove others. A key from the **Household** screen pairs a device that cannot.
 - A **recipe** has ordered ingredient lines and ordered steps. Each line refers to an ingredient in the household catalog. The catalog identifies an ingredient by its lowercase, Unicode-normalized name.
 - A **meal assignment** has a date, a slot, and one or more members as diners. It refers to either a recipe or a batch, never both. A check constraint in [`V6__cooking_batches.sql`](../../backend/src/main/resources/db/migration/V6__cooking_batches.sql) enforces this rule.
 - A **cooking batch** can supply several meal assignments. It refers to a recipe while it is planned. After it is cooked, it holds a snapshot and the ID of its source recipe.
 
-- A **shopping list** belongs to one household and one date range. It holds the quantities at home, each attached to an ingredient and a measurement family. Another range is another list. The backend creates the list with its first entry.
+- A **shopping list** belongs to one household and one date range. It holds the quantities at home, each attached to an ingredient and a measurement family. Another range is another list. It also holds the ticks of ingredients, and the items that a parent added. The backend creates the list with its first entry, tick, or added item.
+- A **store section** groups the items of a shopping list. Ingredients and added items refer to it. Like an ingredient, it is identified by its lowercase, Unicode-normalized name. The latest spelling replaces the earlier one, so that a parent can correct it. The section of an ingredient belongs to the catalog, so it applies to all lists.
 
 The required quantities and the quantities to buy are not stored. The backend calculates them for each request. An entry whose ingredient is no longer required stays stored but does not appear.
+
+`shopping_list_ticks` stores the exact quantity to buy at the moment of the tick, not a yes or no. An ingredient is ticked while its current quantity to buy is at most that quantity. The backend compares them for each request, so the code that changes meals, batches, and recipes does not need to know about ticks. If the plan grows and then shrinks again, the tick therefore returns. A change of the quantity at home that keeps the tick replaces the stored quantity with the new quantity to buy, because what was bought can now count as at home. An added item has no calculated quantity, so its tick is a plain column.
 
 ## Cooking batch lifecycle
 
@@ -153,15 +157,16 @@ Pairing checks only the origin and the key, because the device has no CSRF token
 
 ### Reject stale updates
 
-Recipes, meals, batches, and quantities at home have a `version` column. The client sends the version it loaded, and the backend returns 409 when that version is stale. Each successful update increments the version.
+Recipes, meals, batches, quantities at home, and added items have a `version` column. The client sends the version it loaded, and the backend returns 409 when that version is stale. Each successful update increments the version.
 
 - **Recipes and meals.** The `UPDATE` statement matches the version in its `WHERE` clause. See the `PUT` route in [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) and `checkMealWrite` in [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt).
 - **Batches.** `editPlannedBatch` in [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) locks the row, then compares the version.
 - **Quantities at home.** `saveAtHome` in [`Shopping.kt`](../../backend/src/main/kotlin/nutrition/Shopping.kt) compares the version in a `REPEATABLE READ` transaction, without locking the row. When two devices write at the same time, PostgreSQL stops one transaction. Exposed runs it again, and it then finds the newer version. A line without an entry has version 0. Clearing an entry keeps its row and increments its version, so that an older form still gets a conflict after a new entry. **Have enough** also returns 409 when the required quantity on screen is no longer the current one.
+- **Added items.** The `UPDATE` and `DELETE` statements match the version, as for recipes. A tick does not change the version, so it never blocks an open form.
 
-Deleting a meal or a batch also requires its version, as a query parameter. Every write to a meal in an existing batch increments the version of that batch, through `lockBatches` and `bumpBatchVersions`. This includes a change to the diners or portions that keeps the same batch. A move between batches increments both versions. A batch form that was open before the meal changed therefore gets a conflict.
+Deleting a meal, a batch, or an added item also requires its version, as a query parameter. Every write to a meal in an existing batch increments the version of that batch, through `lockBatches` and `bumpBatchVersions`. This includes a change to the diners or portions that keeps the same batch. A move between batches increments both versions. A batch form that was open before the meal changed therefore gets a conflict.
 
-Members have no version, so the last save wins. A recipe edit does not change the version of its planned batches.
+Members, ticks, and the section of an ingredient have no version, so the last save wins. A tick of an ingredient still returns 409 when the quantity to buy on screen is no longer the current one, because the parent did not see the new quantity. A recipe edit does not change the version of its planned batches.
 
 ### Change the schema with a new migration
 

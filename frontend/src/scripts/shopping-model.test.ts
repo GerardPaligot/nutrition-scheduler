@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest';
-import { atHomeForm, lineLabel, shoppingEndpoint, shoppingRangeProblem, shoppingRoute, unitOptions, type ShoppingLine } from './shopping-model';
+import {
+  atHomeForm, itemForm, itemLabel, itemRequest, lineLabel, sectionGroups, sectionRequest, shoppingEndpoint, shoppingRangeProblem,
+  shoppingRoute, unitOptions, withSaved, type AddedItem, type ShoppingLine, type ShoppingList,
+} from './shopping-model';
 
 test('a range across New Year stays the same when reopened', () => {
   const range = { start: '2026-12-28', end: '2027-01-03' };
@@ -17,7 +20,10 @@ test('one date is valid and incomplete or reversed dates show an error', () => {
 const pasta: ShoppingLine = {
   ingredientId: 1, name: 'Pasta', family: 'MASS', version: 2,
   required: { quantity: '1', unit: 'KG' }, atHome: { quantity: '300', unit: 'G' }, toBuy: { quantity: '700', unit: 'G' },
+  ticked: false, section: null,
 };
+
+const milk: AddedItem = { id: 1, name: 'Milk', amount: { quantity: '1.5', unit: 'L' }, section: 'Dairy', ticked: false, version: 3 };
 
 test('the form shows the saved entry, or an empty quantity in the unit of the line', () => {
   expect(atHomeForm(pasta)).toEqual({ quantity: '300', unit: 'G', version: 2 });
@@ -33,4 +39,42 @@ test('a line offers only the units of its own measurement', () => {
 test('a count and a weight of the same ingredient have different names', () => {
   expect(lineLabel(pasta)).toBe('Pasta, 1 kg required');
   expect(lineLabel({ ...pasta, family: 'COUNT', required: { quantity: '2', unit: 'COUNT' } })).toBe('Pasta, 2 required');
+});
+
+test('an added item shows its quantity in its name only when it has one', () => {
+  expect(itemLabel(milk)).toBe('Milk, 1.5 l');
+  expect(itemLabel({ ...milk, amount: null })).toBe('Milk');
+});
+
+test('ingredients and added items share the groups, sorted by name, with no section last', () => {
+  const ingredients = [{ ...pasta, name: 'Zucchini', section: 'Vegetables' }, pasta, { ...pasta, name: 'butter', section: 'Dairy' }];
+  const items = [milk, { ...milk, id: 2, name: 'Carrots', section: 'Vegetables' }, { ...milk, id: 3, name: 'Dish soap', section: null, ticked: true }];
+  const groups = sectionGroups({ ingredients, items }).map(({ section, entries }) => [section, entries.map(({ name }) => name)]);
+  expect(groups).toEqual([
+    ['Dairy', ['butter', 'Milk']],
+    ['Vegetables', ['Carrots', 'Zucchini']],
+    [null, ['Dish soap', 'Pasta']],
+  ]);
+  expect(sectionGroups({ ingredients: [], items: [] })).toEqual([]);
+});
+
+test('a saved entry replaces only itself, and only in its own date range', () => {
+  const range = { start: '2026-11-30', end: '2026-12-06' };
+  const count: ShoppingLine = { ...pasta, family: 'COUNT' };
+  const list: ShoppingList = { ...range, ingredients: [pasta, count], items: [milk], sections: [], batches: [], unbatchedMeals: [] };
+  const ticked = { ...pasta, ticked: true };
+  expect(withSaved(list, range, ticked)).toEqual({ ...list, ingredients: [ticked, count] });
+  expect(withSaved(list, range, { ...milk, ticked: true })).toEqual({ ...list, items: [{ ...milk, ticked: true }] });
+  expect(withSaved(list, { ...range, end: '2026-12-07' }, ticked)).toEqual(list);
+});
+
+test('a new item names its list, and an edited one keeps the version of its form', () => {
+  const range = { start: '2026-11-30', end: '2026-12-06' };
+  const typed = { ...itemForm(), name: ' Dish soap ', section: ' ' };
+  expect(itemRequest(typed, range)).toEqual({ name: 'Dish soap', amount: null, section: null, ...range });
+  expect(itemRequest({ ...typed, quantity: ' ,5', unit: 'KG', section: ' Cleaning ' }, range))
+    .toEqual({ name: 'Dish soap', amount: { quantity: '0.5', unit: 'KG' }, section: 'Cleaning', ...range });
+  expect(itemRequest(itemForm(milk), range)).toEqual({ name: 'Milk', amount: { quantity: '1.5', unit: 'L' }, section: 'Dairy', version: 3, sectionChanged: false });
+  expect(itemRequest({ ...itemForm(milk), section: 'dairy' }, range)).toMatchObject({ section: 'dairy', sectionChanged: true });
+  expect(sectionRequest('  ')).toEqual({ section: null });
 });
