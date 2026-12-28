@@ -49,4 +49,4 @@ An entry for each household and ingredient, without a date range, was the altern
 
 ## Milestone boundary
 
-This milestone does not keep a permanent pantry inventory, and cooking a batch does not subtract anything from the quantities at home. [Issue #22](https://github.com/GerardPaligot/nutrition-scheduler/issues/22) adds ticks, added items, and store sections to the saved list.
+This milestone does not keep a permanent pantry inventory, and cooking a batch does not subtract anything from the quantities at home. [Issue #22](https://github.com/GerardPaligot/nutrition-scheduler/issues/22) adds ticks, added items, and store sections to the saved list. The [project scope](PROJECT_SCOPE.md#shopping-in-the-store) describes them.
