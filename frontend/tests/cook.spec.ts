@@ -148,15 +148,14 @@ test('a recipe without steps shows its ingredients and leads to the same form', 
   await expect(card.getByRole('button', { name: 'Save cooked batch' })).toBeVisible();
 });
 
-test('a batch without portions cannot be started', async ({ page, baseURL }) => {
+test('a batch that lost its last meal cannot be started', async ({ page, baseURL }) => {
   await pairDevice(page);
-  const { write, meal, id, card } = await planBatch(page, baseURL!, '2032-05-17');
-  await write('DELETE', `/planner/meals/${meal.id}?version=${meal.version}`);
-  await page.goto(`/#cooking/2032-05-17/${id}`);
-  await expect(card).toContainText('Planned yield: 0 portions');
-  await expect(card.getByRole('link', { name: 'Start cooking' })).toHaveCount(0);
+  const { write, meal, id } = await planBatch(page, baseURL!, '2032-05-17');
   await page.goto(`/#cook/${id}`);
-  await expect(page.getByRole('alert')).toContainText('Assign meals or set a fixed yield before cooking this batch.');
+  await expectCurrent(page, 1);
+  await write('DELETE', `/planner/meals/${meal.id}?version=${meal.version}`);
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('Batch was not found.');
 });
 
 test('an edited recipe starts again, and a changed batch clears only the ingredients', async ({ page, baseURL }) => {

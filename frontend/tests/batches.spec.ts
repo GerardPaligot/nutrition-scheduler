@@ -1,5 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test';
-import { chooseOption, confirmRemoval, household, pairDevice } from './fixtures';
+import { apiSession, chooseOption, confirmRemoval, household, pairDevice } from './fixtures';
 
 async function seedBatch(page: Page, origin: string, tag = String(Date.now())) {
   await expect(page.getByRole('heading', { name: household })).toBeVisible();
@@ -135,9 +135,119 @@ test('track automatic and fixed yields and flag shortages and early servings', a
   await expect(mondayMeal).toContainText('4 portions');
   await expect(mondayMeal.getByRole('link')).toHaveCount(0);
   await page.goto('/' + cookUrl);
-  await expect(card).toContainText('No linked meals');
-  await confirmRemoval(card.getByRole('button', { name: 'Remove batch' }), 'Remove this planned batch?', 'Remove batch');
+  await expect(page.getByRole('alert')).toContainText('Batch was not found.');
   await expect(card).toHaveCount(0);
+});
+
+/** Plans one batch from a meal through the API. */
+async function planBatch(page: Page, origin: string, date: string, portionOverride: number) {
+  const { write, tag } = await apiSession(page, origin);
+  const name = `Batch ragout ${tag}`;
+  const recipe = await write('POST', '/recipes', { name, basePortions: 4, ingredients: [{ name: 'Beef', quantity: '500', unit: 'G' }] });
+  const member = await write('POST', '/members', { name: `Batch diner ${tag}`, role: 'ADULT' });
+  const meal = await write('POST', '/planner/meals', {
+    date, slot: 'DINNER', recipeId: recipe.id, dinerIds: [member.id], portionOverride, newCookDate: date,
+  });
+  const path = `/batches/${meal.batchId}`;
+  const version = async () => (await (await page.request.get(`/api${path}`)).json()).version;
+  return { write, name, member, meal, path, version, card: page.locator('.batch-card').filter({ hasText: name }) };
+}
+
+const emptyWeek = (page: Page) => page.getByText('No batches scheduled for this week.');
+
+/** Loads the shown week again, as a return to the page does. */
+async function refreshWeek(page: Page) {
+  const refreshed = page.waitForResponse((response) => response.url().includes('/api/batches?week='));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await refreshed;
+}
+
+test('a planned batch leaves the schedule with its last meal', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { name, card } = await planBatch(page, baseURL!, '2033-01-03', 2);
+  await page.goto('/#cooking/2033-01-03');
+  await expect(card).toBeVisible();
+  await card.locator('summary').first().click();
+  await card.getByRole('link', { name: 'Monday, Jan 3 dinner' }).click();
+  await plannedMeal(page, 'Monday, Jan 3', name).getByRole('button', { name: `Edit ${name}` }).click();
+  await confirmRemoval(page.getByRole('dialog').getByRole('button', { name: 'Remove meal' }), 'Remove this meal from the plan?', 'Remove meal');
+  await expect(plannedMeal(page, 'Monday, Jan 3', name)).toHaveCount(0);
+  await page.goBack();
+  await expect(emptyWeek(page)).toBeVisible();
+  await expect(card).toHaveCount(0);
+});
+
+test('a batch without meals leaves the schedule with its fixed yield, or when a parent removes it', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  for (const [date, way] of [['2033-01-10', 'fixed yield'], ['2033-01-17', 'removal']]) {
+    const { write, meal, path, version, card } = await planBatch(page, baseURL!, date, 2);
+    await write('PUT', path, { cookDate: date, fixedYield: 6, version: await version() });
+    await write('DELETE', `/planner/meals/${meal.id}?version=1`);
+    await page.goto(`/#cooking/${date}/${meal.batchId}`);
+    await expect(card).toContainText('Planned yield: 6 portions · 0 allocated · 6 unassigned');
+    if (way === 'removal') {
+      await confirmRemoval(card.getByRole('button', { name: 'Remove batch' }), 'Remove this planned batch?', 'Remove batch');
+    } else {
+      await card.getByRole('checkbox', { name: 'Set fixed yield' }).uncheck();
+      await card.getByRole('button', { name: 'Save batch' }).click();
+    }
+    await expect(emptyWeek(page)).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`#cooking/${date}$`));
+    await expect(page.getByRole('heading', { name: 'Cooking schedule' })).toBeFocused();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  }
+});
+
+test('a finished cooked batch is hidden from its week until it gets portions back', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { write, name, member, meal, path, version, card } = await planBatch(page, baseURL!, '2026-07-06', 4);
+  await write('PUT', path, { cookDate: '2026-07-06', fixedYield: 5, version: await version() });
+  const extra = await write('POST', '/planner/meals', {
+    date: '2026-07-07', slot: 'DINNER', batchId: meal.batchId, dinerIds: [member.id], portionOverride: 2,
+  });
+  await page.goto('/#cooking/2026-07-06');
+  await card.locator('summary').first().click();
+  await card.getByText('Mark cooked', { exact: true }).click();
+  // The input is as saved, and the week refreshes before the answer. The card must stay until then to move the focus.
+  await expect(card.getByRole('textbox', { name: 'Cooked yield' })).toHaveValue('5');
+  await page.route('**/cook', async (route) => {
+    const response = await route.fetch();
+    await refreshWeek(page);
+    await route.fulfill({ response });
+  });
+  await card.getByRole('button', { name: 'Save cooked batch' }).click();
+  await expect(emptyWeek(page)).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Cooking schedule' })).toBeFocused();
+
+  await page.goto('/#planner/2026-07-06');
+  const past = plannedMeal(page, 'Monday, Jul 6', name);
+  await expect(past.getByText('Short by 1 portion', { exact: true })).toBeVisible();
+  await past.getByRole('link').click();
+  await expect(card).toContainText('Cooked yield: 5 portions · 6 allocated · 0 unassigned');
+  await expect(card.getByText('500 g Beef', { exact: true })).toBeVisible();
+
+  await write('DELETE', `/planner/meals/${extra.id}?version=1`);
+  await page.goto('/#cooking/2026-07-06');
+  await page.reload();
+  await expect(card).toBeVisible();
+  await card.locator('summary').first().click();
+  await expect(card).toContainText('Cooked yield: 5 portions · 4 allocated · 1 unassigned');
+});
+
+test('a refused cooked yield keeps its message, and the card follows the latest batch', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { write, path, version, card } = await planBatch(page, baseURL!, '2026-07-13', 2);
+  await page.goto('/#cooking/2026-07-13');
+  await card.locator('summary').first().click();
+  await card.getByText('Mark cooked', { exact: true }).click();
+  await write('PUT', path, { cookDate: '2026-07-13', fixedYield: 3, version: await version() });
+  await card.getByRole('button', { name: 'Save cooked batch' }).click();
+  await expect(card.getByRole('alert')).toContainText('This batch changed.');
+  await refreshWeek(page);
+  await expect(card).toContainText('Planned yield: 3 portions · 2 allocated · 1 unassigned');
+  await expect(card.getByRole('alert')).toContainText('This batch changed.');
 });
 
 test('a cooked batch preserves its ingredients and supplies leftovers without a library recipe', async ({ page, baseURL }) => {
@@ -237,9 +347,11 @@ test('cooked batch survives a restart with its servings', async ({ page }) => {
   const tag = process.env.SMOKE_BATCH_RUN;
   if (!tag) throw new Error('Set SMOKE_BATCH_RUN to the tag used to create the batch.');
   await pairDevice(page);
-  await page.goto('/#cooking/2026-06-15');
+  await page.goto('/#planner/2026-06-15');
+  // The schedule hides this finished batch, but the link of its meal opens it.
+  await plannedMeal(page, 'Monday, Jun 15', `Batch bolognese ${tag}`).getByRole('link').click();
   const card = page.locator('.batch-card').filter({ hasText: `Batch bolognese ${tag}` });
-  await card.getByText(`Batch bolognese ${tag} · Monday, Jun 15 · 5 portions`, { exact: true }).click();
+  await expect(card.getByText(`Batch bolognese ${tag} · Monday, Jun 15 · 5 portions`, { exact: true })).toBeVisible();
   await expect(card.getByText('800 g Pasta', { exact: true })).toBeVisible();
   await expect(card.getByText('Short by 1 portion', { exact: true })).toBeVisible();
   await expect(card.getByRole('link', { name: 'Monday, Jun 15 dinner' })).toBeVisible();

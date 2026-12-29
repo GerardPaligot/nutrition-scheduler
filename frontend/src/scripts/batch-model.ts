@@ -43,6 +43,11 @@ export function batchWarning(batch: Batch) {
   return batch.portions.shortage > 0 ? `Short by ${portionLabel(batch.portions.shortage)}` : '';
 }
 
+/** Nothing is left to cook, assign, or eat. `today` is the date of the household. */
+export function isFinished(batch: Batch, today: string) {
+  return batch.cookedYield !== null && batch.portions.unassigned === 0 && batch.meals.every((meal) => meal.date < today);
+}
+
 /** What needs attention on a planned meal. The week does not say whether a batch is short, so join it by batch. */
 export function mealWarnings(meal: MealAssignment, batches: Batch[]) {
   const batch = batches.find((candidate) => candidate.id === meal.batchId);

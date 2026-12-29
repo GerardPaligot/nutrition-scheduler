@@ -264,8 +264,8 @@ class PostgresIntegrationTest {
             assertEquals(HttpStatusCode.NotFound, guide(foreign).status)
             assertEquals(HttpStatusCode.Unauthorized, client.get("$path/cooking").status)
 
-            val removed = client.delete("/api/planner/meals/${meal["id"]}?version=1") { writeHeaders(origin, cookie, csrf) }
-            assertEquals(HttpStatusCode.NoContent, removed.status)
+            // The API deletes a planned batch that has nothing to cook, so only the database can make one.
+            database.query { exec("DELETE FROM meal_assignments") }
             val empty = guide(cookie)
             assertEquals(HttpStatusCode.Conflict, empty.status)
             assertContains(empty.bodyAsText(), "Assign meals or set a fixed yield")
@@ -1051,6 +1051,181 @@ class PostgresIntegrationTest {
         }
     }
 
+    @Test
+    fun `a planned batch leaves in the same save as its last meal`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val device = device(database, "Main household")
+            val pasta = device.recipe("Pasta")
+            val diner = device.member("Lou")
+            val draft = MealDraft("2030-01-07", MealSlot.DINNER, pasta, listOf(diner), newCookDate = "2030-01-07")
+            val other = device.meal(draft).long("batchId")
+            val ways = mapOf<String, suspend (Long) -> HttpResponse>(
+                "remove" to { device.removeMeal(it) },
+                "other batch" to { device.editMeal(it, draft.copy(recipeId = null, newCookDate = null, batchId = other)) },
+                "no batch" to { device.editMeal(it, draft.copy(newCookDate = null)) },
+                "new batch" to { device.editMeal(it, draft.copy(newCookDate = "2030-01-14")) },
+            )
+            for ((way, takeMeal) in ways) {
+                val first = device.meal(draft)
+                val batch = first.long("batchId")
+                val last = device.meal(MealDraft("2030-01-08", MealSlot.LUNCH, dinerIds = listOf(diner), batchId = batch))
+                assertTrue(takeMeal(first.long("id")).status.isSuccess(), way)
+                assertEquals(listOf(last.long("id")), device.batch(batch).objects("meals").map { it.long("id") }, way)
+
+                assertTrue(takeMeal(last.long("id")).status.isSuccess(), way)
+                assertEquals(HttpStatusCode.NotFound, device.get("/api/batches/$batch").status, way)
+                assertEquals(listOf(other), device.batches("2030-01-07").map { it.long("id") }, way)
+            }
+            assertEquals(3, device.batch(other).objects("meals").size)
+            assertEquals(List(2) { 1 }, device.batches("2030-01-14").map { it.objects("meals").size })
+        }
+    }
+
+    @Test
+    fun `a batch with portions left stays without meals until its fixed yield is removed`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val device = device(database, "Main household")
+            val pasta = device.recipe("Pasta")
+            val diner = device.member("Lou")
+            val (fixed, cooked) = List(2) {
+                device.meal(MealDraft("2020-06-01", MealSlot.DINNER, pasta, listOf(diner), 4, newCookDate = "2020-06-01"))
+            }
+            val batch = fixed.long("batchId")
+            assertEquals(HttpStatusCode.OK, device.planBatch(batch, 6).status)
+            device.cook(cooked.long("batchId"), 5)
+            suspend fun unassigned() = device.batches("2020-06-01").associate { it.long("id") to it.getValue("portions").jsonObject.long("unassigned") }
+            assertEquals(mapOf(batch to 2L, cooked.long("batchId") to 1L), unassigned())
+
+            for (meal in listOf(fixed, cooked)) assertEquals(HttpStatusCode.NoContent, device.removeMeal(meal.long("id")).status)
+            assertEquals(mapOf(batch to 6L, cooked.long("batchId") to 5L), unassigned())
+
+            assertEquals(HttpStatusCode.NoContent, device.planBatch(batch, null).status)
+            assertEquals(HttpStatusCode.NotFound, device.get("/api/batches/$batch").status)
+            assertEquals(mapOf(cooked.long("batchId") to 5L), unassigned())
+        }
+    }
+
+    @Test
+    fun `a refused save deletes neither the meal nor its batch`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val device = device(database, "Main household")
+            val partner = device(database, "Main household")
+            val pasta = device.recipe("Pasta")
+            val diner = device.member("Lou")
+            val foreignDiner = device(database, "Other household").member("Sam")
+            val draft = MealDraft("2030-01-07", MealSlot.DINNER, pasta, listOf(diner), newCookDate = "2030-01-07")
+            val meal = device.meal(draft)
+            val batch = meal.long("batchId")
+            val linked = draft.copy(recipeId = null, newCookDate = null, batchId = batch)
+            val unlinked = draft.copy(newCookDate = null)
+            assertEquals(HttpStatusCode.OK, partner.editMeal(meal.long("id"), linked.copy(portionOverride = 2)).status)
+            val saved = device.batch(batch)
+            for (stale in listOf(device.removeMeal(meal.long("id")), device.editMeal(meal.long("id"), unlinked))) {
+                assertEquals(HttpStatusCode.Conflict, stale.status)
+                assertContains(stale.bodyAsText(), "This meal changed on another device")
+            }
+            val refused = device.editMeal(meal.long("id"), unlinked.copy(dinerIds = listOf(foreignDiner)), version = 2)
+            assertEquals(HttpStatusCode.BadRequest, refused.status)
+            assertEquals(saved, device.batch(batch))
+
+            // The form still names the batch that the other device emptied.
+            assertEquals(HttpStatusCode.OK, partner.editMeal(meal.long("id"), unlinked, version = 2).status)
+            assertEquals(HttpStatusCode.NotFound, device.get("/api/batches/$batch").status)
+            val outdated = device.editMeal(meal.long("id"), linked, version = 2)
+            assertEquals(HttpStatusCode.Conflict, outdated.status)
+            assertContains(outdated.bodyAsText(), "This meal changed on another device")
+            assertEquals(HttpStatusCode.NotFound, device.removeMeal(meal.long("id") + 100).status)
+
+            val fixedMeal = device.meal(draft)
+            val fixed = fixedMeal.long("batchId")
+            assertEquals(HttpStatusCode.OK, device.planBatch(fixed, 4).status)
+            assertEquals(HttpStatusCode.NoContent, device.removeMeal(fixedMeal.long("id")).status)
+            val shown = device.batch(fixed).long("version")
+            assertEquals(HttpStatusCode.OK, partner.planBatch(fixed, 5).status)
+            assertEquals(HttpStatusCode.Conflict, device.planBatch(fixed, null, shown).status)
+            assertEquals(JsonPrimitive(5), device.batch(fixed)["fixedYield"])
+        }
+    }
+
+    @Test
+    fun `two devices that remove the last two meals together delete the batch`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val devices = List(2) { device(database, "Main household") }
+            val pasta = devices[0].recipe("Pasta")
+            val diner = devices[0].member("Lou")
+            repeat(5) {
+                val first = devices[0].meal(MealDraft("2030-01-07", MealSlot.DINNER, pasta, listOf(diner), newCookDate = "2030-01-07"))
+                val batch = first.long("batchId")
+                val second = devices[0].meal(MealDraft("2030-01-08", MealSlot.DINNER, dinerIds = listOf(diner), batchId = batch))
+                val removed = coroutineScope {
+                    devices.zip(listOf(first, second)).map { (device, meal) -> async { device.removeMeal(meal.long("id")).status } }.awaitAll()
+                }
+                assertEquals(List(2) { HttpStatusCode.NoContent }, removed)
+                assertEquals(HttpStatusCode.NotFound, devices[0].get("/api/batches/$batch").status)
+            }
+        }
+    }
+
+    /** The interface hides this batch. The planner, the recipe history, and the week copy still need it. */
+    @Test
+    fun `a finished cooked batch is still returned with its shortage`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val device = device(database, "Main household")
+            val pasta = device.recipe("Pasta")
+            val meal = device.meal(MealDraft("2020-06-02", MealSlot.DINNER, pasta, listOf(device.member("Lou")), 3, newCookDate = "2020-06-01"))
+            device.cook(meal.long("batchId"), 2)
+
+            val batch = device.batches("2020-06-01").single()
+            assertEquals(meal["batchId"], batch["id"])
+            assertEquals(1, batch.getValue("portions").jsonObject.long("shortage"))
+            assertEquals(listOf(Triple("Pasta", "2020-06-02", null)), device.history().map { it.uses() })
+            val copied = device.preview("2020-06-01", "2020-06-08").objects("meals").single()
+            assertEquals(pasta, copied.long("recipeId"))
+            assertEquals(meal["batchId"], copied.getValue("batch").jsonObject["id"])
+        }
+    }
+
+    @Test
+    fun `the migration deletes only planned batches without a fixed yield and without meals`() = withSchema { source, migrate ->
+        migrate("10")
+        source.connection.use { connection ->
+            fun rows(table: String) = connection.createStatement().use { statement ->
+                val rows = statement.executeQuery("SELECT id, t::text FROM $table t ORDER BY id")
+                buildMap { while (rows.next()) put(rows.getLong(1), rows.getString(2)) }
+            }
+            connection.createStatement().use {
+                for (household in 1..2) {
+                    it.execute("""
+                        INSERT INTO households (id, name) VALUES ($household, 'Household $household');
+                        INSERT INTO recipes (id, household_id, name, base_portions) VALUES ($household, $household, 'Pasta', 4);
+                        INSERT INTO cooking_batches (id, household_id, recipe_id, cook_date, fixed_yield) VALUES
+                            (${household}0, $household, $household, '2030-01-07', NULL),
+                            (${household}1, $household, $household, '2030-01-07', 6),
+                            (${household}2, $household, $household, '2030-01-07', NULL);
+                        INSERT INTO cooking_batches (id, household_id, cook_date, fixed_yield, cooked_yield, prepared_portions, recipe_snapshot) VALUES
+                            (${household}3, $household, '2020-06-01', NULL, 4, 4, '{}'),
+                            (${household}4, $household, '2020-06-01', 6, 4, 6, '{}'),
+                            (${household}5, $household, '2020-06-01', NULL, 4, 4, '{}');
+                        INSERT INTO meal_assignments (household_id, meal_date, slot, batch_id) VALUES
+                            ($household, '2030-01-07', 'DINNER', ${household}2), ($household, '2020-06-01', 'DINNER', ${household}5);
+                    """)
+                }
+            }
+            val batches = rows("cooking_batches")
+            val meals = rows("meal_assignments")
+            assertEquals(12, batches.size)
+
+            migrate("latest")
+            assertEquals(batches - setOf(10L, 20L), rows("cooking_batches"))
+            assertEquals(meals, rows("meal_assignments"))
+        }
+    }
+
     /** The clock is late on Tuesday in UTC, and already Wednesday 16 January 2030 in Paris. */
     private val historyCalendar = PlannerCalendar(ZoneId.of("Europe/Paris"), Clock.fixed(Instant.parse("2030-01-15T23:30:00Z"), ZoneOffset.UTC))
 
@@ -1174,6 +1349,24 @@ class PostgresIntegrationTest {
         suspend fun member(name: String) = create("/api/members", """{"name":"$name","role":"ADULT"}""").long("id")
 
         suspend fun meal(draft: MealDraft) = create("/api/planner/meals", Json.encodeToString(draft))
+
+        suspend fun editMeal(id: Long, draft: MealDraft, version: Long = 1) =
+            send(HttpMethod.Put, "/api/planner/meals/$id", Json.encodeToString(draft.copy(version = version)))
+
+        suspend fun removeMeal(id: Long, version: Long = 1) = send(HttpMethod.Delete, "/api/planner/meals/$id?version=$version", "")
+
+        suspend fun batch(id: Long): JsonObject {
+            val response = get("/api/batches/$id")
+            assertEquals(HttpStatusCode.OK, response.status)
+            return response.jsonObject()
+        }
+
+        /** Changes the fixed yield of a planned batch, by default from its latest version. */
+        suspend fun planBatch(id: Long, fixed: Int?, version: Long? = null): HttpResponse {
+            val current = batch(id)
+            return send(HttpMethod.Put, "/api/batches/$id",
+                """{"cookDate":${current["cookDate"]},"fixedYield":$fixed,"version":${version ?: current["version"]}}""")
+        }
 
         suspend fun cook(batch: Long, portions: Int) {
             val current = get("/api/batches/$batch").jsonObject()
@@ -1306,7 +1499,18 @@ class PostgresIntegrationTest {
         return checkNotNull(response.headers[HttpHeaders.SetCookie]).substringBefore(';') to token
     }
 
-    private fun withHouseholds(checkDatabase: (Database) -> Unit) {
+    private fun withHouseholds(checkDatabase: (Database) -> Unit) = withSchema { source, migrate ->
+        migrate("latest")
+        source.connection.use { connection ->
+            connection.createStatement().use {
+                it.executeUpdate("INSERT INTO households (name) VALUES ('Main household'), ('Other household')")
+            }
+        }
+        checkDatabase(Database.connect(source))
+    }
+
+    /** Gives an empty schema, and a function that migrates it to a version. */
+    private fun withSchema(check: (HikariDataSource, (String) -> Unit) -> Unit) {
         val schema = "integration_" + UUID.randomUUID().toString().replace("-", "")
         val baseUrl = System.getenv("TEST_DATABASE_URL") ?: error("Set TEST_DATABASE_URL for integrationTest.")
         val separator = if ('?' in baseUrl) "&" else "?"
@@ -1316,18 +1520,11 @@ class PostgresIntegrationTest {
             password = System.getenv("TEST_DATABASE_PASSWORD") ?: ""
             maximumPoolSize = 3
         }).use { source ->
-            val flyway = Flyway.configure().dataSource(source).schemas(schema).load()
-            flyway.migrate()
             try {
-                source.connection.use { connection ->
-                    connection.createStatement().use {
-                        it.executeUpdate("INSERT INTO households (name) VALUES ('Main household'), ('Other household')")
-                    }
-                }
-                checkDatabase(Database.connect(source))
+                check(source) { target -> Flyway.configure().dataSource(source).schemas(schema).target(target).load().migrate() }
             } finally {
                 source.connection.use { connection ->
-                    connection.createStatement().use { it.execute("DROP SCHEMA \"$schema\" CASCADE") }
+                    connection.createStatement().use { it.execute("DROP SCHEMA IF EXISTS \"$schema\" CASCADE") }
                 }
             }
         }
