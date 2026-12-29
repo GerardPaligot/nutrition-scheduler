@@ -115,6 +115,8 @@ Before you release, check whether the current release can work with the new sche
 - **It can**, for example because the migration only adds a table or a nullable column. You can roll back normally.
 - **It cannot**, for example because the migration renames or removes a column. Split the change if you can. First release code that no longer uses the column, then remove the column in a later release. If you cannot split it, agree with the maintainer that undoing the release loses every change made since.
 
+A migration can also delete data, as `V11__delete_empty_batches.sql` does. The older backend still works, so you can roll back normally, but the rollback does not bring the deleted rows back. Only a restore of the backup does, and it loses every change made since. Agree on this with the maintainer before you release.
+
 To undo a release whose schema the older code cannot use, [restore the backup](#restore-production-data) made just before that release. Then release the older commit.
 
 If a migration itself fails, PostgreSQL undoes that migration, and `vps-app` starts the earlier release on the schema that it left. Migrations from the same release that succeeded before it stay applied.

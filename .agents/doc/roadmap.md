@@ -24,6 +24,7 @@ The steps follow the [implementation sequence](../../PROJECT_SCOPE.md#implementa
 - **Recipe search in the meal dialog** ([issue 36](https://github.com/GerardPaligot/nutrition-scheduler/issues/36)) finds a recipe by any part of its name. The [search rules](../../PROJECT_SCOPE.md#search-for-a-recipe) define it.
 - **Shopping in the store** ([issue 22](https://github.com/GerardPaligot/nutrition-scheduler/issues/22)) adds ticks, added items, and store sections to the shopping list. The [rules for shopping in the store](../../PROJECT_SCOPE.md#shopping-in-the-store) define it.
 - **Rounded quantities to buy** ([issue 34](https://github.com/GerardPaligot/nutrition-scheduler/issues/34)) shows whole counts, grams, and milliliters to buy in the shopping list. The [shopping list rules](../../PROJECT_SCOPE.md#shopping-list) define it.
+- **Automatic cleanup of the cooking schedule** ([issue 35](https://github.com/GerardPaligot/nutrition-scheduler/issues/35)) deletes planned batches that have no meal and no fixed size, and hides finished cooked batches. The [cooking batch rules](../../PROJECT_SCOPE.md#cooking-batches) define it.
 
 ## Next product step
 

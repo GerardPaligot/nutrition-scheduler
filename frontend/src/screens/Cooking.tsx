@@ -9,7 +9,7 @@ import { WeekHeading } from '../components/WeekHeading';
 import { queries, useSave } from '../data';
 import { navigate, redirect } from '../route';
 import { errorMessage, isOutdated } from '../scripts/api';
-import { batchWarning, cookingRoute, markCookedRoute, portionLabel, type Batch, type CookingWeek } from '../scripts/batch-model';
+import { batchWarning, cookingRoute, isFinished, markCookedRoute, portionLabel, type Batch, type CookingWeek } from '../scripts/batch-model';
 import { dayLabel, mondayOf, portionsProblem, validPortions, weekRoute } from '../scripts/planner-model';
 import { formatQuantity } from '../scripts/recipe-model';
 
@@ -50,7 +50,8 @@ function BatchList({ week, edits, changeEdit, selected, markCooked, settled }:
   { week: CookingWeek; edits: Record<number, BatchEdit>; changeEdit: ChangeEdit; selected?: string; markCooked: boolean; settled: boolean }) {
   const present = new Set(week.batches.map((batch) => batch.id));
   const batches = [
-    ...week.batches.map((batch) => edits[batch.id]?.batch ?? batch),
+    ...week.batches.filter((batch) => edits[batch.id] || String(batch.id) === selected || !isFinished(batch, week.today))
+      .map((batch) => edits[batch.id]?.batch ?? batch),
     ...Object.values(edits).filter((edit) => edit.week === week.weekStart && !present.has(edit.batch.id)).map((edit) => edit.batch),
   ];
   const elsewhere = selected !== undefined && settled && !batches.some((batch) => String(batch.id) === selected);
@@ -59,7 +60,7 @@ function BatchList({ week, edits, changeEdit, selected, markCooked, settled }:
       {elsewhere && <MovedBatch key={selected} id={selected} markCooked={markCooked} />}
       {batches.length === 0 && (
         <div className="rounded-lg border border-line bg-panel">
-          <Empty>No batches scheduled for this week. <a className="text-link" href="#planner">Plan a batch from a meal</a>.</Empty>
+          <Empty>{week.batches.length > 0 ? 'All batches of this week are cooked, and their meals are past.' : 'No batches scheduled for this week.'} <a className="text-link" href="#planner">Plan a batch from a meal</a>.</Empty>
         </div>
       )}
       <div className="grid gap-3">
@@ -112,6 +113,25 @@ function BatchCard({ batch, edit, changeEdit, selected, markCooked, week, today 
     (markCooked && cookedForm.current || card.current).scrollIntoView({ block: 'nearest' });
   }, [selected, markCooked]);
 
+  /** Keeps the card on screen while a request can remove the batch from the week. */
+  function holdCard() {
+    changeEdit((current) => current);
+  }
+
+  function releaseCard() {
+    changeEdit((current) => current.plan || current.cooked ? current : undefined);
+  }
+
+  // A request does not report back to a card that has left the screen.
+  useEffect(() => releaseCard, []);
+
+  /** Closes the card of a batch that no longer exists. */
+  function close() {
+    navigate(cookingRoute(batch.cookDate));
+    changeEdit(() => undefined);
+    document.getElementById(headingId)?.focus();
+  }
+
   /** Shows the saved batch. The other form of the card keeps its input, on top of the version that was just saved. */
   function finish(saved: Batch, form: 'plan' | 'cooked') {
     const savedWeek = mondayOf(saved.cookDate) ?? week;
@@ -121,6 +141,7 @@ function BatchCard({ batch, edit, changeEdit, selected, markCooked, week, today 
     });
     // The week on screen is already up to date.
     if (savedWeek !== week) navigate(cookingRoute(saved.cookDate, saved.id));
+    else if (!selected && isFinished(saved, today)) document.getElementById(headingId)?.focus();
   }
 
   async function reload() {
@@ -134,25 +155,18 @@ function BatchCard({ batch, edit, changeEdit, selected, markCooked, week, today 
   function savePlan() {
     const { cookDate, fixed, portions } = plan;
     planSave.mutate({ path: `/batches/${batch.id}`, method: 'PUT', body: { cookDate, fixedYield: fixed ? portions : null, version: batch.version } },
-      { onSuccess: (saved) => { if (saved) finish(saved, 'plan'); } });
+      { onSuccess: (saved) => saved ? finish(saved, 'plan') : close() });
   }
 
   function removeBatch() {
-    // Keep the card until the address no longer selects it.
-    changeEdit((current) => current);
-    planSave.mutate({ path: `/batches/${batch.id}?version=${batch.version}`, method: 'DELETE' }, {
-      onSuccess: () => {
-        navigate(cookingRoute(batch.cookDate));
-        changeEdit(() => undefined);
-        document.getElementById(headingId)?.focus();
-      },
-      onError: () => changeEdit((current) => current.plan || current.cooked ? current : undefined),
-    });
+    holdCard();
+    planSave.mutate({ path: `/batches/${batch.id}?version=${batch.version}`, method: 'DELETE' }, { onSuccess: close, onError: releaseCard });
   }
 
   function saveCooked() {
+    holdCard();
     cookedSave.mutate({ path: `/batches/${batch.id}/cook`, method: 'POST', body: { ...cooked, version: batch.version } },
-      { onSuccess: (saved) => finish(saved, 'cooked') });
+      { onSuccess: (saved) => finish(saved, 'cooked'), onError: releaseCard });
   }
 
   return (
