@@ -14,14 +14,14 @@ This milestone implements step 3 of the [project scope](PROJECT_SCOPE.md). Both 
 
 - **Proposed rule.** The cook date can pass while a batch is still planned. Use **Mark cooked** to record the actual cook date and yield. Prefill the yield with the planned amount and let the parent correct it. Once cooked, the batch uses that recorded yield when calculating how many portions are unassigned.
 - Planned batches use the current recipe. When marked cooked, save a snapshot of the recipe name, base yield, ingredient quantities and units, and planned portion count. Preserve the planned portion count as the basis for those ingredient quantities even if the actual yield differs.
-- A cooked batch keeps the ID of its source recipe, but only so that [copying a week](PROJECT_SCOPE.md#copy-an-earlier-week) can plan that recipe again and its meals count in the list of [recipes not eaten lately](PROJECT_SCOPE.md#recipes-not-eaten-lately). Later edits to the recipe never change the cooked batch. Its linked meals display the snapshot's dish name, and parents can schedule more servings from that batch without selecting a library recipe. Its unassigned count tracks allocations in the planner.
+- A cooked batch keeps the ID of its source recipe. [Copying a week](PROJECT_SCOPE.md#copy-an-earlier-week) uses it to plan that recipe again, the list of [recipes not eaten lately](PROJECT_SCOPE.md#recipes-not-eaten-lately) uses it to count the meals, and the meal dialog uses it to [select the batch automatically](PROJECT_SCOPE.md#cooking-batches). Later edits to the recipe never change the cooked batch. Its linked meals display the snapshot's dish name, and parents can schedule more servings from that batch without selecting a library recipe. Its unassigned count tracks allocations in the planner.
 
 ## Component changes
 
 | Component | Work |
 | --- | --- |
 | PostgreSQL and Exposed | Add household-scoped batches and recipe snapshots. Let an assignment reference one source, either a recipe or a batch. Keep existing assignments recipe-based through the migration. Derive allocated portions from the linked assignments. |
-| Ktor | Add batch reads and writes and extend assignment editing. Validate household ownership and recipe compatibility when linking an existing recipe-based meal to a planned batch. Guard batch and assignment edits with versions. Make linking and the transition to cooked transactional so concurrent edits cannot create an inconsistent snapshot. |
+| Ktor | Add batch reads and writes and extend assignment editing. Validate household ownership when linking a meal to a batch. An edited meal can move to a planned batch of another recipe. Guard batch and assignment edits with versions. Make linking and the transition to cooked transactional so concurrent edits cannot create an inconsistent snapshot. |
 | Astro and TypeScript | Add a cook-date list, batch details and controls, and options to create or select a batch in the meal editor. Display date and portion warnings where parents can act on them. |
 | Tests | Add unit tests for portion accounting and eligibility, PostgreSQL integration tests for migration and concurrent edits, and browser smoke tests using two accounts. |
 

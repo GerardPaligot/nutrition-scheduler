@@ -6,9 +6,10 @@ import { Popup } from '../components/Popup';
 import { Button, Fault, Loading, Message } from '../components/ui';
 import { queries, useSave } from '../data';
 import { errorMessage, isOutdated, type HouseholdMember } from '../scripts/api';
-import { batchChoices, type Batch } from '../scripts/batch-model';
+import { batchChoices, matchingBatch, type Batch } from '../scripts/batch-model';
 import {
-  automaticPortions, dayLabel, editedPortions, groupDinerIds, mealProblem, mealSlots, newBatch, noBatch, shownPortions, toMealRequest,
+  automaticBatch, automaticPortions, chosenRecipe, dayLabel, editedPortions, groupDinerIds, mealProblem, mealSlots, newBatch, noBatch,
+  shownPortions, toMealRequest,
   type DinerGroup, type MealAssignment, type MealForm, type MealSlot, type PlannedWeek,
 } from '../scripts/planner-model';
 import type { RecipeUse } from '../scripts/history-model';
@@ -111,23 +112,26 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
     date: meal?.date ?? date,
     slot: meal?.slot ?? slot,
     recipe: recipeId == null ? null : String(recipeId),
-    batch: meal?.batchId == null ? noBatch : String(meal.batchId),
+    batch: meal ? String(meal.batchId ?? noBatch) : automaticBatch,
     cookDate: meal?.date ?? date,
     dinerIds: meal?.diners.map((diner) => diner.id) ?? [],
     portions: meal?.portionOverride ?? automaticPortions,
     version: meal?.version,
   });
-  const form = draft.value;
+  const automatic = draft.value.batch === automaticBatch;
+  const match = automatic ? matchingBatch(batches, { ...draft.value, portions: shownPortions(draft.value) }, meal) : undefined;
+  const form = automatic ? { ...draft.value, batch: String(match?.id ?? noBatch) } : draft.value;
   const change = (patch: Partial<MealForm>) => draft.change(() => patch);
   const [problem, setProblem] = useState('');
   const message = problem || (save.isError ? errorMessage(save.error) : '');
   const pending = save.isPending;
 
-  const usesCookedBatch = batches.some((batch) => String(batch.id) === form.batch && batch.cookedYield !== null);
-  const batchOptions = (recipe: string | null) => [
+  // The parent can still change the recipe after an automatic selection.
+  const batchSetsRecipe = !match && batches.some((batch) => String(batch.id) === form.batch && batch.cookedYield !== null);
+  const batchOptions = [
     { value: noBatch, label: 'No batch' },
     { value: newBatch, label: 'Plan a new batch' },
-    ...batchChoices(batches, Number(recipe), meal?.batchId).map((batch) => ({
+    ...batchChoices(batches, Number(form.recipe), meal?.batchId).map((batch) => ({
       value: String(batch.id),
       label: `${batch.cookedYield === null ? '' : 'Cooked · '}${batch.name} · ${dayLabel(batch.cookDate)} · #${batch.id}`,
     })),
@@ -138,10 +142,7 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
   // The choices can arrive after the dialog opened. The first useful control then takes the focus.
   useEffect(() => { if (!isTouchScreen()) start.current?.focus(); }, [start]);
 
-  function chooseRecipe(recipe: string) {
-    const available = batchOptions(recipe).some((option) => option.value === form.batch);
-    change({ recipe, batch: available ? form.batch : noBatch });
-  }
+  const chooseRecipe = (recipe: string) => draft.change((current) => chosenRecipe(current, recipe));
 
   function write(method: 'POST' | 'PUT' | 'DELETE') {
     const item = meal ? `/planner/meals/${meal.id}` : '/planner/meals';
@@ -157,7 +158,7 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
 
   return (
     <Form
-      pending={pending} check={() => mealProblem(form, usesCookedBatch)} onProblem={(found) => { setProblem(found); save.reset(); }}
+      pending={pending} check={() => mealProblem(form, batchSetsRecipe)} onProblem={(found) => { setProblem(found); save.reset(); }}
       onSave={() => write(meal ? 'PUT' : 'POST')} className="flex min-h-0 flex-col"
     >
       <div className="grid min-h-0 gap-4 overflow-y-auto p-5">
@@ -165,7 +166,7 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
           <DateInput label="Meal date" name="date" value={form.date} onChange={(event) => change({ date: event.target.value })} />
           <Choice label="Meal slot" options={slots} value={form.slot} onChange={(next) => change({ slot: next as MealSlot })} />
         </div>
-        {!usesCookedBatch && (
+        {!batchSetsRecipe && (
           <div className="grid min-w-0 gap-2">
             <SearchChoice
               label="Recipe" placeholder="Choose a recipe" emptyText="No recipe matches your search." inputRef={startsAt}
@@ -174,10 +175,14 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
             <RecipeHistoryButton disabled={pending} onChoose={(recipe) => { onListed(recipe); chooseRecipe(String(recipe.id)); }} />
           </div>
         )}
-        <Choice
-          label="Cooking batch" triggerRef={usesCookedBatch ? startsAt : undefined} options={batchOptions(form.recipe)}
-          value={form.batch} onChange={(batch) => change({ batch })}
-        />
+        <div className="grid min-w-0 gap-1.5">
+          <Choice
+            label="Cooking batch" triggerRef={batchSetsRecipe ? startsAt : undefined} options={batchOptions}
+            value={form.batch} onChange={(batch) => change({ batch })}
+          />
+          {/* The line stays when it is empty, so that the fields below do not move under the pointer. */}
+          <p role="status" className="min-h-5 text-[0.8125rem]/5 text-muted">{match && 'This batch was selected automatically.'}</p>
+        </div>
         {form.batch === newBatch && (
           <DateInput label="Cook date" name="cookDate" value={form.cookDate} onChange={(event) => change({ cookDate: event.target.value })} />
         )}

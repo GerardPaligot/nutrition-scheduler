@@ -62,6 +62,8 @@ internal data class BatchView(
     val id: Long,
     val name: String,
     val recipeId: Long?,
+    /** The recipe that a cooked batch came from. Null for a planned batch, and when no recipe matches an older one. */
+    val sourceRecipeId: Long?,
     val cookDate: String,
     val fixedYield: Int?,
     val cookedYield: Int?,
@@ -95,8 +97,8 @@ internal fun batchPortions(allocations: Iterable<Int>, fixed: Int?, cooked: Int?
     return BatchPortions(yield, allocated, (yield - allocated).coerceAtLeast(0), (allocated - yield).coerceAtLeast(0))
 }
 
-private fun BatchRecord.view(meals: List<MealAssignment>) = BatchView(
-    id, name, recipeId, cookDate.toString(), fixedYield, cookedYield, version, meals,
+private fun BatchRecord.view(meals: List<MealAssignment>, sourceRecipe: CurrentRecipe?) = BatchView(
+    id, name, recipeId, sourceRecipe?.id, cookDate.toString(), fixedYield, cookedYield, version, meals,
     batchPortions(meals.map { it.portions }, fixedYield, cookedYield), preparedPortions, snapshot,
 )
 
@@ -104,7 +106,8 @@ internal fun batchViews(household: Long, filter: Op<Boolean> = Op.TRUE): List<Ba
     val records = batchRecords(household, filter)
     if (records.isEmpty()) return emptyList()
     val meals = mealAssignments(household, MealAssignments.batchId inList records.map { it.id }).groupBy { it.batchId }
-    return records.map { it.view(meals[it.id].orEmpty()) }
+    val sources = currentRecipes(household, records.filter { it.recipeId == null })
+    return records.map { it.view(meals[it.id].orEmpty(), sources[it.id]) }
 }
 
 internal data class LockedBatch(val id: Long, val recipeId: Long?, val version: Long)

@@ -166,7 +166,6 @@ internal data class SavedMealSource(val recipeId: Long? = null, val batchId: Lon
 private fun resolveMealSource(
     household: Long,
     source: MealSource,
-    previousRecipe: Long?,
     batches: Map<Long, LockedBatch>,
 ): SavedMealSource = when (source) {
     is MealSource.Recipe -> {
@@ -179,9 +178,6 @@ private fun resolveMealSource(
     }
     is MealSource.Batch -> {
         val target = batches[source.id] ?: missing("Batch")
-        if (previousRecipe != null && target.recipeId != null && target.recipeId != previousRecipe) {
-            invalid("Choose a planned batch for the same recipe.")
-        }
         SavedMealSource(batchId = target.id)
     }
 }
@@ -243,7 +239,7 @@ internal fun Route.plannerRoutes(database: Database, web: WebAccess, calendar: P
             val household = access.householdId
             val batches = lockBatches(household, (meal.source as? MealSource.Batch)?.id)
             checkMealDiners(household, meal)
-            val source = resolveMealSource(household, meal.source, null, batches)
+            val source = resolveMealSource(household, meal.source, batches)
             val id = insertMeal(household, meal.date, meal.slot, source, meal.dinerIds, meal.portionOverride)
             bumpBatchVersions(batches.values)
             mealAssignments(access.householdId, MealAssignments.id eq id).single()
@@ -264,8 +260,7 @@ internal fun Route.plannerRoutes(database: Database, web: WebAccess, calendar: P
             val previousBatch = prior[MealAssignments.batchId]
             val batches = lockBatches(household, previousBatch, (meal.source as? MealSource.Batch)?.id)
             checkMealDiners(household, meal)
-            val previousRecipe = prior[MealAssignments.recipeId] ?: previousBatch?.let { batches[it]?.recipeId }
-            val source = resolveMealSource(household, meal.source, previousRecipe, batches)
+            val source = resolveMealSource(household, meal.source, batches)
             MealAssignments.update({ scope }) {
                 it[mealDate] = meal.date
                 it[slot] = meal.slot

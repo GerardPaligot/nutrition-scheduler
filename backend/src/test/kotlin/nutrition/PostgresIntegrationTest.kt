@@ -981,6 +981,7 @@ class PostgresIntegrationTest {
             val sourceWeek = device.week("2020-06-01")
             val sourceBatches = device.batches("2020-06-01")
             assertEquals("Pasta", sourceBatches.first().text("name"))
+            assertEquals(listOf(JsonPrimitive(pasta), JsonPrimitive(pasta), JsonNull), sourceBatches.map { it["sourceRecipeId"] })
 
             val preview = device.preview("2020-06-01", "2020-06-08")
             assertEquals(List(3) { pasta to "Fresh pasta" }, preview.objects("meals").map { it.long("recipeId") to it.text("recipeName") })
@@ -1017,6 +1018,7 @@ class PostgresIntegrationTest {
                 """{"name":"Leek soup","basePortions":10,"ingredients":[{"name":"Leek","quantity":"1"}],"version":1}""").status)
             // A recipe of another household never matches.
             device(database, "Other household").recipe("Soup")
+            assertEquals(listOf(JsonPrimitive(newest), JsonNull), device.batches("2020-06-01").map { it["sourceRecipeId"] })
 
             val preview = device.preview("2020-06-01", "2020-06-08")
             val (matched, unmatched) = preview.objects("meals")
@@ -1117,6 +1119,23 @@ class PostgresIntegrationTest {
             }
             assertEquals(3, device.batch(other).objects("meals").size)
             assertEquals(List(2) { 1 }, device.batches("2030-01-14").map { it.objects("meals").size })
+        }
+    }
+
+    @Test
+    fun `an edited meal can move to a planned batch of another recipe`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val device = device(database, "Main household")
+            val diner = device.member("Lou")
+            val draft = MealDraft("2030-01-07", MealSlot.DINNER, device.recipe("Pasta"), listOf(diner), newCookDate = "2030-01-07")
+            val soup = device.meal(draft.copy(recipeId = device.recipe("Soup"))).long("batchId")
+            for (meal in listOf(device.meal(draft), device.meal(draft.copy(newCookDate = null)))) {
+                val moved = device.editMeal(meal.long("id"), draft.copy(recipeId = null, newCookDate = null, batchId = soup))
+                assertEquals(HttpStatusCode.OK, moved.status)
+                assertEquals("Soup" to soup, moved.jsonObject().let { it.text("recipeName") to it.long("batchId") })
+            }
+            assertEquals(listOf(soup), device.batches("2030-01-07").map { it.long("id") })
         }
     }
 

@@ -90,10 +90,14 @@ export function validPortions(count: number | null): count is number {
 
 export const portionsProblem = 'Enter a positive whole number of portions.';
 export const automaticPortions = 'automatic';
+export const automaticBatch = 'automatic';
 export const noBatch = 'none';
 export const newBatch = 'new';
 
-/** The meal editor. `batch` is `noBatch`, `newBatch`, or a batch id, and `recipe` is a recipe id. */
+/**
+ * The meal editor. `recipe` is a recipe id. `batch` is `noBatch`, `newBatch`, or a batch id, or `automaticBatch` while the
+ * parent has not chosen one. Replace `automaticBatch` with the result of `matchingBatch` before the form is shown or saved.
+ */
 export interface MealForm {
   date: string;
   slot: MealSlot;
@@ -118,6 +122,12 @@ export function shownPortions({ dinerIds, portions }: Pick<MealForm, 'dinerIds' 
 /** The portions to keep after an edit of the total. Only an edit back to the automatic total follows the diners again. */
 export function editedPortions(dinerIds: number[], count: number | null): MealForm['portions'] {
   return count === dinerPortions(dinerIds) ? automaticPortions : count;
+}
+
+/** Another recipe selects a batch again. A batch option that the parent chose before the first recipe stays. */
+export function chosenRecipe(form: MealForm, recipe: string): Partial<MealForm> {
+  if (recipe === form.recipe) return {};
+  return form.recipe === null ? { recipe } : { recipe, batch: automaticBatch };
 }
 
 export function mealProblem(form: MealForm, usesCookedBatch: boolean) {

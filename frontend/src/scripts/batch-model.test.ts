@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
-import { batchChoices, batchWarning, cookingRoute, isFinished, mealWarnings, type Batch } from './batch-model';
+import { batchChoices, batchWarning, cookingRoute, isFinished, matchingBatch, mealWarnings, type Batch } from './batch-model';
 import type { MealAssignment } from './planner-model';
 
 const planned = (id: number, recipeId: number): Batch => ({
-  id, recipeId, name: 'Bolognese', cookDate: '2030-01-07', fixedYield: null, cookedYield: null, version: 1, meals: [],
+  id, recipeId, sourceRecipeId: null, name: 'Bolognese', cookDate: '2030-01-07', fixedYield: null, cookedYield: null, version: 1, meals: [],
   portions: { yield: 0, allocated: 0, unassigned: 0, shortage: 0 }, preparedPortions: null, snapshot: null,
 });
 
@@ -25,6 +25,56 @@ test('cooked batches with spare portions can be selected independently of the li
   const full = { ...cooked, id: 6, portions: { yield: 6, allocated: 6, unassigned: 0, shortage: 0 } };
   expect(batchChoices([cooked, full], 0).map(b => b.id)).toEqual([5]);
   expect(batchChoices([cooked, full], 0, 6).map(b => b.id)).toEqual([5, 6]);
+});
+
+const cookedFrom = (id: number, sourceRecipeId: number, cookedYield: number, allocated = 0): Batch => ({
+  ...planned(id, sourceRecipeId), recipeId: null, sourceRecipeId, cookedYield,
+  portions: { yield: cookedYield, allocated, unassigned: Math.max(cookedYield - allocated, 0), shortage: Math.max(allocated - cookedYield, 0) },
+});
+const fixed = (id: number, size: number, allocated: number): Batch =>
+  ({ ...cookedFrom(id, 1, size, allocated), recipeId: 1, sourceRecipeId: null, cookedYield: null, fixedYield: size });
+const wanted = { recipe: '1', date: '2030-01-09', portions: 2 };
+
+test('a meal uses a cooked batch of its recipe first, then the latest cook date, then the newest batch', () => {
+  const on = (cookDate: string, batch: Batch) => ({ ...batch, cookDate });
+  const cooked = [on('2030-01-02', cookedFrom(3, 1, 4)), on('2030-01-05', cookedFrom(2, 1, 4)), on('2030-01-05', cookedFrom(4, 1, 4))];
+  const plans = [on('2030-01-06', planned(5, 1)), on('2030-01-08', planned(6, 1)), on('2030-01-07', planned(7, 1))];
+  expect(matchingBatch([...plans, ...cooked], wanted)?.id).toBe(4);
+  expect(matchingBatch(plans, wanted)?.id).toBe(6);
+  expect(matchingBatch([...plans, ...cooked], { ...wanted, recipe: '2' })).toBeUndefined();
+  expect(matchingBatch([{ ...cookedFrom(3, 1, 4), sourceRecipeId: null }], wanted)).toBeUndefined();
+  expect(matchingBatch(plans, { ...wanted, recipe: null })).toBeUndefined();
+});
+
+test('a meal uses only a batch that is cooked on or before its date', () => {
+  for (const batch of [planned(3, 1), cookedFrom(3, 1, 4)]) {
+    expect(matchingBatch([batch], { ...wanted, date: '2030-01-07' })?.id).toBe(3);
+    expect(matchingBatch([batch], { ...wanted, date: '2030-01-06' })).toBeUndefined();
+    expect(matchingBatch([batch], { ...wanted, date: '' })).toBeUndefined();
+  }
+});
+
+test('a cooked batch or a fixed size needs enough portions left, and an automatic size always has room', () => {
+  for (const batch of [cookedFrom(3, 1, 6, 4), fixed(3, 6, 4)]) {
+    expect(matchingBatch([batch], wanted)?.id).toBe(3);
+    expect(matchingBatch([batch], { ...wanted, portions: 3 })).toBeUndefined();
+  }
+  expect(matchingBatch([planned(5, 1), cookedFrom(3, 1, 6, 5)], wanted)?.id).toBe(5);
+  expect(matchingBatch([planned(5, 1)], { ...wanted, portions: 50 })?.id).toBe(5);
+});
+
+test('an empty total needs one portion', () => {
+  expect(matchingBatch([cookedFrom(3, 1, 6, 5)], { ...wanted, portions: null })?.id).toBe(3);
+  for (const portions of [null, 0]) expect(matchingBatch([cookedFrom(3, 1, 6, 6)], { ...wanted, portions })).toBeUndefined();
+});
+
+test('an edited meal can use its own portions again, but not those that its batch is short of', () => {
+  const saved = { batchId: 3, portions: 4 };
+  expect(matchingBatch([fixed(3, 6, 6)], { ...wanted, portions: 4 }, saved)?.id).toBe(3);
+  expect(matchingBatch([fixed(3, 6, 6)], { ...wanted, portions: 5 }, saved)).toBeUndefined();
+  expect(matchingBatch([fixed(3, 6, 6)], wanted, { ...saved, batchId: 8 })).toBeUndefined();
+  expect(matchingBatch([cookedFrom(3, 1, 5, 7)], wanted, saved)?.id).toBe(3);
+  expect(matchingBatch([cookedFrom(3, 1, 5, 7)], { ...wanted, portions: 3 }, saved)).toBeUndefined();
 });
 
 test('a cooked batch is finished when nothing is left to assign and all its meals are past', () => {

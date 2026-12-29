@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  addDays, automaticPortions, cookingWeeks, dayLabel, editedPortions, groupDinerIds, mealProblem, mondayOf, shownPortions,
+  addDays, automaticBatch, automaticPortions, chosenRecipe, cookingWeeks, dayLabel, editedPortions, groupDinerIds, mealProblem, mondayOf, shownPortions,
   toMealRequest, weekDates, type MealAssignment, type MealForm,
 } from './planner-model';
 
@@ -82,6 +82,20 @@ test('a meal needs a recipe, a diner, and whole portions', () => {
   expect(mealProblem({ ...form, dinerIds: [] }, false)).toBe('Select at least one diner.');
   for (const portions of [null, 0, 2.5]) {
     expect(mealProblem({ ...form, portions }, false)).toBe('Enter a positive whole number of portions.');
+  }
+});
+
+test('another recipe selects a batch again, and the same recipe keeps the choice of the parent', () => {
+  for (const batch of ['none', 'new', '12', automaticBatch]) {
+    expect({ ...form, batch, ...chosenRecipe({ ...form, batch }, '5') }).toMatchObject({ recipe: '5', batch: automaticBatch });
+    expect({ ...form, batch, ...chosenRecipe({ ...form, batch }, '4') }).toEqual({ ...form, batch });
+  }
+});
+
+test('a batch option that the parent chose before the first recipe stays', () => {
+  for (const batch of ['none', 'new', automaticBatch]) {
+    const empty = { ...form, recipe: null, batch };
+    expect({ ...empty, ...chosenRecipe(empty, '4') }).toEqual({ ...form, batch });
   }
 });
 
