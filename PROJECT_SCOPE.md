@@ -114,10 +114,15 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - When a parent changes the amount at home and the item stays ticked, the tick covers the new quantity to buy. After **Have enough**, any additional demand therefore removes the tick.
 - If a tick cannot be saved, the item says so and keeps its earlier state.
 - A parent can add an item that no recipe contains, such as milk or dish soap, with an optional quantity. They can edit it, tick it, and remove it. An added item belongs to the list for its date range. Changes to the plan never remove it, and its quantity is never combined with the ingredients of recipes.
-- An ingredient or an added item can have a store section, such as "Vegetables". The list groups the items by section, in alphabetical order. The items without a section come last, in one group.
+- The list groups its items by type of food, without any preparation. The types are Fruit and vegetables, Meat and fish, Dairy and eggs, Bakery, Pasta, rice and grains, Canned goods and sauces, Spices and condiments, Frozen food, Drinks, Household products, and Other.
+- The application recognizes common French and English names. Capital letters, accents, ligatures, and simple plurals do not matter, and the more specific name wins. A name that it does not recognize goes to **Other**. The recognition runs inside the application and calls no external service.
+- A parent can choose another section for an ingredient or an added item: a type, or any other name, such as "Baby". The application never replaces this choice, also when it is **Other** and when a later release recognizes more names.
+- When a parent clears the section, their choice is removed and the application recognizes the type again.
+- Ingredients and items saved before this feature are grouped in the same way. A section that a parent chose earlier stays. An entry that no parent changed can move to another group when a later release recognizes its name.
+- The groups appear in the order above. The other sections come after the types in alphabetical order, and **Other** is last. A group without items is not shown.
 - The section of an ingredient applies to all lists. The section of an added item applies only to that item.
 - If another device changed the section of an ingredient, or its spelling, after a parent started to edit it, the save is refused and keeps what the parent typed. The parent can then reload the list. This applies to all ingredients, also those with an earlier section.
-- Names that differ only in capital letters are the same section. The latest spelling that a parent saves renames the section in all lists, for ingredients and added items.
+- Names that differ only in capital letters are the same section. The latest spelling that a parent saves renames the section in all lists, for ingredients and added items. A section with the name of a type is that type, and the list always shows the spelling of the type.
 - Prices, several stores, a custom order of the sections, and use without a connection are not included.
 
 ## Technical components

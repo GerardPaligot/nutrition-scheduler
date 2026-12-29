@@ -53,6 +53,7 @@ The backend is one Kotlin package, with one file per feature. A feature file hol
 | [`Shopping.kt`](../../backend/src/main/kotlin/nutrition/Shopping.kt) | `/api/shopping`: the date range, the batches and meals that the list uses, the saved quantities at home, and the ticks of ingredients. |
 | [`ShoppingItems.kt`](../../backend/src/main/kotlin/nutrition/ShoppingItems.kt) | `/api/shopping/items`: the items that a parent adds to a list, with their ticks. |
 | [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) | Scaling, unit conversion, totals, quantities to buy, and the tick rule for ingredients, for the shopping list and the cooking guide. It has no database or HTTP code. |
+| [`FoodTypes.kt`](../../backend/src/main/kotlin/nutrition/FoodTypes.kt) | The types of food, the names that belong to each, and the recognition of a name. It also gives the group of an entry and the default order of the groups. It has no database or HTTP code. |
 
 `Database.query` runs each JDBC transaction on `Dispatchers.IO`. Reads that combine several queries set the `REPEATABLE READ` isolation level, so that a concurrent edit cannot mix old and new rows.
 
@@ -107,7 +108,7 @@ The tables are defined by the [migrations](../../backend/src/main/resources/db/m
 - A **cooking batch** can supply several meal assignments. It refers to a recipe while it is planned. After it is cooked, it holds a snapshot and the ID of its source recipe.
 
 - A **shopping list** belongs to one household and one date range. It holds the quantities at home, each attached to an ingredient and a measurement family. Another range is another list. It also holds the ticks of ingredients, and the items that a parent added. The backend creates the list with its first entry, tick, or added item.
-- A **store section** groups the items of a shopping list. Ingredients and added items refer to it. Like an ingredient, it is identified by its lowercase, Unicode-normalized name. The latest spelling replaces the earlier one, so that a parent can correct it. The section of an ingredient belongs to the catalog, so it applies to all lists.
+- A **store section** groups the items of a shopping list. Ingredients and added items refer to it. Like an ingredient, it is identified by its lowercase, Unicode-normalized name. The latest spelling replaces the earlier one, so that a parent can correct it. The section of an ingredient belongs to the catalog, so it applies to all lists. It is always a choice of a parent. Without one, `groupOf` recognizes the type from the name for each request, and nothing is stored. A later release can therefore recognize more names without a migration. The API sends the choice as `section` and the result as `group`. `groupNames` sets the order of the groups, and the frontend follows it.
 
 The required quantities and the quantities to buy are not stored. The backend calculates them for each request. An entry whose ingredient is no longer required stays stored but does not appear.
 
