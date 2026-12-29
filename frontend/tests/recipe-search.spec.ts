@@ -36,7 +36,7 @@ function watchWrites(page: Page) {
 }
 
 function expectTextSelected(field: Locator) {
-  return expect.poll(() => field.evaluate((input: HTMLInputElement) =>
+  return expect.poll(() => field.evaluate((input: HTMLTextAreaElement) =>
     input.value !== '' && input.value.slice(input.selectionStart!, input.selectionEnd!) === input.value)).toBe(true);
 }
 
@@ -63,6 +63,12 @@ test('a parent finds a recipe by any part of its name and saves it', async ({ pa
   await expect(options(page).filter({ hasText: tag })).toHaveCount(5);
   await expect(options(page).filter({ hasText: recipes[0].name })).toHaveAttribute('aria-selected', 'true');
   await expectTextSelected(field);
+  // Another click in the open field places the caret. The selection would come in the next frame.
+  await field.click();
+  expect(await field.evaluate(async (input: HTMLTextAreaElement) => {
+    for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+    return input.selectionEnd - input.selectionStart;
+  })).toBe(0);
   await page.keyboard.press('Escape');
 
   await page.getByRole('checkbox', { name: member.name }).check();
@@ -185,26 +191,80 @@ test('an emptied field gives the chosen name back', async ({ page, baseURL }) =>
   expect(meals).toContainEqual(expect.objectContaining({ id: meal.id, recipeId: stew.id }));
 });
 
-test('a refresh of the week does not put the name back during a search', async ({ page, baseURL }) => {
+/** What the browser reports when the user returns to the page. */
+const returnToPage = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+
+test('recipes that another device adds join a search and do not replace its text', async ({ page, baseURL }) => {
   await pairDevice(page);
-  const { write, member, recipes: [stew] } = await seed(page, baseURL!, ['Stew']);
-  const plan = (slot: string) => write('POST', '/planner/meals', { date: '2031-11-10', slot, recipeId: stew.id, dinerIds: [member.id] });
-  const meal = await plan('LUNCH');
+  const { write, tag, member, recipes: [broth, stew] } = await seed(page, baseURL!, ['Broth', 'Stew']);
+  const add = (name: string) =>
+    write('POST', '/recipes', { name: `${name} ${tag}`, basePortions: 4, ingredients: [{ name: 'Rice', quantity: '4', unit: 'COUNT' }] });
+  const meal = await write('POST', '/planner/meals', { date: '2031-11-10', slot: 'LUNCH', recipeId: broth.id, dinerIds: [member.id] });
   await page.goto('/#planner/2031-11-10');
   await page.reload();
   await page.locator(`#edit-meal-${meal.id}`).click();
   const field = recipeField(page);
-  await expect(field).toHaveValue(stew.name);
-  // The other tests add recipes, and a new list of recipes does put the name back.
-  await page.route('**/api/recipes', (route) => route.abort());
-  await field.fill('');
-  await expect(list(page)).toBeVisible();
+  await expect(field).toHaveValue(broth.name);
 
-  const added = await plan('DINNER');
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
-  await expect(page.locator(`#edit-meal-${added.id}`)).toBeAttached();
+  await field.fill(tag);
+  await expect(options(page)).toHaveText([broth.name, stew.name]);
+  await page.keyboard.press('ArrowDown');
+  await add('Chili');
+  await returnToPage(page);
+  await expect(options(page)).toHaveText([broth.name, `Chili ${tag}`, stew.name]);
+  await expect(field).toHaveValue(tag);
+  // Enter still chooses the recipe that was highlighted, although it moved.
+  await page.keyboard.press('Enter');
+  await expect(field).toHaveValue(stew.name);
+
+  await field.fill('');
+  await add('Dal');
+  await returnToPage(page);
+  await expect(options(page).filter({ hasText: tag })).toHaveCount(4);
   await expect(field).toHaveValue('');
-  await expect(list(page)).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(field).toHaveValue(stew.name);
+});
+
+test('a refresh of the week keeps a search after a choice from the recipes not eaten lately', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { write, tag, member, recipes: [stew] } = await seed(page, baseURL!, ['Stew']);
+  await addLunch(page, '2031-11-17', 'Monday, Nov 17');
+  await expect(recipeField(page)).toBeVisible();
+  const added = await write('POST', '/recipes', {
+    name: `Late stew ${tag}`, basePortions: 4, ingredients: [{ name: 'Rice', quantity: '4', unit: 'COUNT' }],
+  });
+  // Only the list of recipes not eaten lately has the new recipe.
+  await page.route('**/api/recipes', (route) => route.abort());
+  const title = "What haven't we eaten lately?";
+  await page.getByRole('button', { name: title }).click();
+  await page.getByRole('dialog', { name: title }).getByRole('button', { name: added.name }).click();
+  // The focus goes back to the button, which would close a list that opens too early.
+  await expect(page.getByRole('button', { name: title })).toBeFocused();
+  const field = recipeField(page);
+  await expect(field).toHaveValue(added.name);
+
+  for (const [search, slot] of [[tag, 'LUNCH'], ['', 'DINNER']]) {
+    await field.fill(search);
+    await expect(list(page)).toBeVisible();
+    const meal = await write('POST', '/planner/meals', { date: '2031-11-18', slot, recipeId: stew.id, dinerIds: [member.id] });
+    await returnToPage(page);
+    await expect(page.locator(`#edit-meal-${meal.id}`)).toBeAttached();
+    await expect(field).toHaveValue(search);
+    await expect(list(page)).toBeVisible();
+  }
+});
+
+test('a long name wraps in the field', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { recipes: [long, short] } = await seed(page, baseURL!, [`${'Slowly cooked vegetable gratin with beans '.repeat(2)}A`, 'Soup']);
+  await addLunch(page, '2031-11-24', 'Monday, Nov 24');
+  const field = recipeField(page);
+  await chooseRecipe(field, short.name);
+  const oneLine = (await field.boundingBox())!.height;
+  await chooseRecipe(field, long.name);
+  await expect.poll(async () => (await field.boundingBox())!.height).toBeGreaterThan(oneLine);
+  expect(await field.evaluate((box) => box.scrollHeight <= box.clientHeight && box.scrollWidth <= box.clientWidth)).toBe(true);
 });
 
 test('on a phone the list stays in the screen and scrolls', async ({ browser, baseURL }) => {

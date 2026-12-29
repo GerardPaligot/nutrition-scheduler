@@ -127,41 +127,53 @@ export function Choice({ label, options, value, onChange, placeholder, triggerRe
 
 /**
  * A choice from a long list, which the user searches by typing. The text is only a search, so closing the list shows the
- * chosen option again. `options` must keep its identity between renders, or Base UI replaces the text during a search.
+ * chosen option again. The field is a text area, so that a long name wraps.
  */
 export function SearchChoice({ label, options, value, onChange, placeholder, emptyText, inputRef }: {
   label: string; options: readonly Option[]; value: string | null; onChange(value: string): void;
-  placeholder?: string; emptyText: string; inputRef?: Ref<HTMLInputElement>;
+  placeholder?: string; emptyText: string; inputRef?: Ref<HTMLTextAreaElement>;
 }) {
   const id = useId();
   const pending = useContext(Pending);
   const chosen = options.find((option) => option.value === value) ?? null;
   const [open, setOpen] = useState(false);
   const pressOpens = useRef(false);
+  const searching = useRef(false);
 
   /** Typing then replaces the name. The text of a search stays as it is. */
   function selectName() {
     const input = document.activeElement;
-    if (input instanceof HTMLInputElement && input.id === id && input.value === chosen?.label) input.select();
+    if (input instanceof HTMLTextAreaElement && input.id === id && input.value === chosen?.label) input.select();
   }
 
   return (
     <div className="grid min-w-0 content-start gap-1.5">
       <Combobox.Root
         id={id} items={options} value={chosen} readOnly={pending} required autoHighlight
+        isItemEqualToValue={(option, other) => option.value === other.value}
         filter={(option: Option, search) => matchesSearch(option.label, search)}
         // An emptied field is the start of another search, so it keeps the choice.
         onValueChange={(next) => { if (next !== null) onChange(next.value); }}
-        // Base UI leaves the list closed when the user empties the field, and then nothing would restore the name.
-        onInputValueChange={(_, { reason }) => { if (reason === 'input-change') setOpen(true); }}
-        open={open} onOpenChange={(next) => setOpen(next)}
+        onInputValueChange={(_, details) => {
+          if (details.reason === 'input-change') {
+            searching.current = true;
+            // Base UI leaves the list closed when the user empties the field, and then nothing would restore the name.
+            setOpen(true);
+          // Base UI puts the chosen name back when the options change, also during a search.
+          } else if (details.reason === 'none' && searching.current) details.cancel();
+        }}
+        open={open} onOpenChange={(next) => { if (!next) searching.current = false; setOpen(next); }}
         // Base UI restores the name in the render that follows this call.
         onOpenChangeComplete={(next) => { if (!next) requestAnimationFrame(selectName); }}
       >
         <label htmlFor={id} className="field-label">{label}</label>
         <div className="relative">
           <Combobox.Input
-            ref={inputRef} placeholder={placeholder} className="field-box pr-9 text-ellipsis placeholder:text-muted"
+            placeholder={placeholder} render={<textarea ref={inputRef} rows={1} />}
+            className="field-box block field-sizing-content resize-none py-[9px] pr-9 wrap-anywhere fine:py-[7px]"
+            // Base UI sets these only on an input element.
+            role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-autocomplete={pending ? 'none' : 'list'}
+            autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
             onFocus={selectName}
             onMouseDown={() => { pressOpens.current = !open; }}
             // The browser puts the caret where the user pressed, sometimes only after this event.

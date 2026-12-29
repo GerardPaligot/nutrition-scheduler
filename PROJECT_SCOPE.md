@@ -31,7 +31,7 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - Escape closes the list first, and then the dialog. Enter chooses the highlighted recipe, or opens the list. In this field, it never saves the meal.
 - On a touch screen, the dialog opens without selecting the field, so that the on-screen keyboard does not cover the form.
 - A meal from a cooked batch does not offer the search, because the batch sets its recipe. Recipes and meals saved earlier need no change.
-- Choosing another recipe has the same effect on the batch as before. A planned batch of the previous recipe is replaced by **No batch**.
+- When a parent chooses another recipe, a planned batch of the previous recipe is replaced by **No batch**.
 - Search by ingredient, tags, and favorites are not included. The recipe library page has no search.
 
 ### Copy an earlier week

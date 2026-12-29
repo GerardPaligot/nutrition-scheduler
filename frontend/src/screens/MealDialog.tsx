@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ConfirmButton } from '../components/ConfirmButton';
 import { CheckInput, Choice, DateInput, Form, PortionsInput, SearchChoice } from '../components/fields';
 import { Popup } from '../components/Popup';
@@ -76,12 +76,9 @@ function MealEditor(props: EditorProps) {
   const batches = useQuery(queries.batches);
   // The list can have a recipe that another device added after `recipes` was loaded.
   const [listed, setListed] = useState<RecipeUse>();
-  const known = useMemo(() => {
-    if (!recipes.data || !listed || recipes.data.some((recipe) => recipe.id === listed.id)) return recipes.data;
-    return [...recipes.data, listed];
-  }, [recipes.data, listed]);
-  if (known && members.data && batches.data) {
-    const choices = { recipes: known, members: members.data, batches: batches.data };
+  if (recipes.data && members.data && batches.data) {
+    const known = !listed || recipes.data.some((recipe) => recipe.id === listed.id);
+    const choices = { recipes: known ? recipes.data : [...recipes.data, listed], members: members.data, batches: batches.data };
     const empty = !choices.members.length || (!choices.recipes.length && !batchChoices(choices.batches, 0, props.meal?.batchId).length);
     if (!empty) return <MealFields {...props} {...choices} listed={listed} onListed={setListed} />;
     return (
@@ -136,7 +133,6 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
     })),
   ];
 
-  const choices = useMemo(() => recipeOptions(recipes), [recipes]);
   const startsAt = useCallback((control: HTMLElement | null) => { start.current = control; }, [start]);
 
   // The choices can arrive after the dialog opened. The first useful control then takes the focus.
@@ -173,7 +169,7 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
           <div className="grid min-w-0 gap-2">
             <SearchChoice
               label="Recipe" placeholder="Choose a recipe" emptyText="No recipe matches your search." inputRef={startsAt}
-              options={choices} value={form.recipe} onChange={chooseRecipe}
+              options={recipeOptions(recipes)} value={form.recipe} onChange={chooseRecipe}
             />
             <RecipeHistoryButton disabled={pending} onChoose={(recipe) => { onListed(recipe); chooseRecipe(String(recipe.id)); }} />
           </div>

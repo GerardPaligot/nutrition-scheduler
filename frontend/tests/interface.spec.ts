@@ -165,6 +165,12 @@ test('the meal dialog stays open until its request ends', async ({ browser, base
   await expect(editor.getByRole('button', { name: 'Cancel' })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(editor).toBeVisible();
+  // The recipe cannot change during the request.
+  const recipeField = editor.getByRole('combobox', { name: 'Recipe' });
+  await recipeField.press('Enter');
+  await recipeField.pressSequentially('x');
+  await expect(recipeField).toHaveValue(recipe.name);
+  await expect(page.getByRole('listbox')).toHaveCount(0);
   answer();
   await expect(editor.getByRole('alert')).toHaveText('The server is unavailable. Try again.');
   await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveValue(recipe.name);
