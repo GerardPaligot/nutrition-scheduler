@@ -58,6 +58,13 @@ export async function chooseOption(select: Locator, option: string | RegExp) {
   await expect(select).toHaveText(option);
 }
 
+/** Searches for a recipe by its name in the field of the meal dialog, and chooses it. */
+export async function chooseRecipe(field: Locator, name: string) {
+  await field.fill(name);
+  await field.page().getByRole('option', { name, exact: true }).click();
+  await expect(field).toHaveValue(name);
+}
+
 /** Opens a removal question with its control, checks that it asks, and accepts it. */
 export async function confirmRemoval(control: Locator, question: string | RegExp, action: string) {
   await control.click();

@@ -122,6 +122,7 @@ For each new handler, guard, or special case, add a test that fails when you rem
 Base UI controls need the helpers in `frontend/tests/fixtures.ts`:
 
 - `chooseOption` chooses from a select by visible text. Playwright's `selectOption` works only on native selects.
+- `chooseRecipe` searches for a recipe in the meal dialog and chooses it. This field is a text input, so check it with `toHaveValue`.
 - `confirmRemoval` answers a removal question. The page does not use browser dialogs.
 - A number field is a text input, so find it with `getByRole('textbox')`. `getByLabel` also finds its **−** and **+** buttons, because their names contain the label.
 

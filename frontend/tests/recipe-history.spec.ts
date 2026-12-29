@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { apiSession, chooseOption, pairDevice } from './fixtures';
+import { apiSession, chooseRecipe, pairDevice } from './fixtures';
 
 const title = "What haven't we eaten lately?";
 const historyList = (page: Page) => page.getByRole('dialog', { name: title });
@@ -69,7 +69,7 @@ test('a parent chooses a recipe that was not eaten lately, and only saving the m
   await own.first().click();
   await expect(list).toBeHidden();
   await expect(openButton(page)).toBeFocused();
-  await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveText(oldest);
+  await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveValue(oldest);
   await expect(editor.getByRole('checkbox', { name: member.name })).toBeChecked();
   await expect(editor.getByLabel('Meal date')).toHaveValue('2031-08-06');
   expect(writes).toEqual([]);
@@ -90,8 +90,8 @@ test('the keyboard opens the list, and Escape closes only the list', async ({ pa
   const { recipe } = await seed(page, baseURL!);
   const [first, second] = [await recipe('First curry'), await recipe('Second curry')];
   await openMeal(page, '2031-08-11', 'Monday, Aug 11');
-  const select = mealDialog(page).getByRole('combobox', { name: 'Recipe' });
-  await chooseOption(select, first);
+  const field = mealDialog(page).getByRole('combobox', { name: 'Recipe' });
+  await chooseRecipe(field, first);
   await openButton(page).focus();
   await page.keyboard.press('Enter');
   const choice = historyList(page).getByRole('button', { name: second });
@@ -99,14 +99,14 @@ test('the keyboard opens the list, and Escape closes only the list', async ({ pa
   await page.keyboard.press('Escape');
   await expect(historyList(page)).toBeHidden();
   await expect(openButton(page)).toBeFocused();
-  await expect(select).toHaveText(first);
+  await expect(field).toHaveValue(first);
 
   await page.keyboard.press('Enter');
   await choice.focus();
   await page.keyboard.press('Enter');
   await expect(historyList(page)).toBeHidden();
   await expect(openButton(page)).toBeFocused();
-  await expect(select).toHaveText(second);
+  await expect(field).toHaveValue(second);
   await page.keyboard.press('Escape');
   await expect(mealDialog(page)).toBeHidden();
 });
@@ -122,7 +122,7 @@ test('the list offers a recipe that another device added after the meal dialog o
   await page.route('**/api/recipes', (route) => route.abort());
   await openButton(page).click();
   await historyList(page).getByRole('button', { name: added }).click();
-  await expect(mealDialog(page).getByRole('combobox', { name: 'Recipe' })).toHaveText(added);
+  await expect(mealDialog(page).getByRole('combobox', { name: 'Recipe' })).toHaveValue(added);
 });
 
 test('a choice replaces the planned batch of an edited meal', async ({ page, baseURL }) => {
@@ -140,7 +140,7 @@ test('a choice replaces the planned batch of an edited meal', async ({ page, bas
   await expect(editor.getByRole('combobox', { name: 'Cooking batch' })).toContainText(before);
   await editor.getByRole('button', { name: title }).click();
   await historyList(page).getByRole('button', { name: after }).click();
-  await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveText(after);
+  await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveValue(after);
   await expect(editor.getByRole('combobox', { name: 'Cooking batch' })).toHaveText('No batch');
   await editor.getByRole('button', { name: 'Save meal' }).click();
   await expect(editor).toBeHidden();
@@ -185,6 +185,6 @@ test('the list fits a phone, reports a failed request, and explains an empty lib
   await list.getByRole('button', { name: 'Close' }).tap();
   await openButton(page).tap();
   await list.getByRole('button', { name: oldest }).tap();
-  await expect(mealDialog(page).getByRole('combobox', { name: 'Recipe' })).toHaveText(oldest);
+  await expect(mealDialog(page).getByRole('combobox', { name: 'Recipe' })).toHaveValue(oldest);
   await page.close();
 });

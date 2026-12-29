@@ -1,5 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test';
-import { chooseOption, confirmRemoval, household, pairDevice } from './fixtures';
+import { chooseOption, chooseRecipe, confirmRemoval, household, pairDevice } from './fixtures';
 
 async function seedBatch(page: Page, origin: string, tag = String(Date.now())) {
   await expect(page.getByRole('heading', { name: household })).toBeVisible();
@@ -32,7 +32,7 @@ async function addServing(
 ) {
   await mealSlot(page, date).getByRole('button', { name: 'Add meal' }).click();
   const editor = page.getByRole('dialog');
-  await chooseOption(editor.getByRole('combobox', { name: 'Recipe' }), name);
+  await chooseRecipe(editor.getByRole('combobox', { name: 'Recipe' }), name);
   await editor.getByRole('checkbox', { name: diner, exact: true }).check();
   if (count !== '1') await editor.getByRole('textbox', { name: 'Portions' }).fill(count);
   if (batch) await chooseOption(editor.getByRole('combobox', { name: 'Cooking batch' }), batch);
@@ -181,7 +181,7 @@ test('a cooked batch preserves its ingredients and supplies leftovers without a 
   await leftover.getByRole('button', { name: `Edit ${name}` }).click();
   editor = page.getByRole('dialog');
   await chooseOption(editor.getByRole('combobox', { name: 'Cooking batch' }), 'No batch');
-  await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveText('Choose a recipe');
+  await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveValue('');
   await editor.getByRole('button', { name: 'Cancel' }).click();
   await leftover.getByRole('link').click();
   await expect(card).toContainText('Cooked yield: 6 portions · 5 allocated · 1 unassigned');

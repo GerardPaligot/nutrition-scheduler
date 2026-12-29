@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ConfirmButton } from '../components/ConfirmButton';
-import { CheckInput, Choice, DateInput, Form, PortionsInput } from '../components/fields';
+import { CheckInput, Choice, DateInput, Form, PortionsInput, SearchChoice } from '../components/fields';
 import { Popup } from '../components/Popup';
 import { Button, Fault, Loading, Message } from '../components/ui';
 import { queries, useSave } from '../data';
@@ -12,7 +12,7 @@ import {
   type DinerGroup, type MealAssignment, type MealForm, type MealSlot, type PlannedWeek,
 } from '../scripts/planner-model';
 import type { RecipeUse } from '../scripts/history-model';
-import type { RecipeSummary } from '../scripts/recipe-model';
+import { recipeOptions, type RecipeSummary } from '../scripts/recipe-model';
 import { useDraft } from '../useDraft';
 import { RecipeHistoryButton } from './RecipeHistoryDialog';
 
@@ -25,6 +25,9 @@ export const editMealId = (id: number) => `edit-meal-${id}`;
 const slots = mealSlots.map(([value, label]) => ({ value, label }));
 const dinerGroups: [DinerGroup, string][] = [['everyone', 'Everyone'], ['parents', 'Parents'], ['kids', 'Kids']];
 
+/** Focus in a text field raises the on-screen keyboard over the dialog. */
+const isTouchScreen = () => matchMedia('(pointer: coarse)').matches;
+
 export function MealDialog({ open, opened, week, onClose, onSaved }: {
   open: boolean; opened: OpenedMeal; week: PlannedWeek; onClose(): void; onSaved(date?: string): void;
 }) {
@@ -33,7 +36,7 @@ export function MealDialog({ open, opened, week, onClose, onSaved }: {
   const planned = week.meals.find((meal) => meal.id === opened.meal?.id);
   const meal = planned ?? opened.meal;
   const save = useSave<MealAssignment | undefined>('meal');
-  const start = useRef<HTMLButtonElement>(null);
+  const start = useRef<HTMLElement>(null);
 
   function close() {
     save.reset();
@@ -49,7 +52,7 @@ export function MealDialog({ open, opened, week, onClose, onSaved }: {
   return (
     <Popup
       open={open} title={opened.meal ? 'Edit meal' : 'Add meal'} pending={save.isPending} onClose={close}
-      initialFocus={() => start.current ?? true} finalFocus={focusAfterClose}
+      initialFocus={() => (isTouchScreen() ? null : start.current) ?? true} finalFocus={focusAfterClose}
     >
       <MealEditor
         key={opened.opening} {...{ date, slot, meal, save, start }} onCancel={close}
@@ -62,7 +65,7 @@ export function MealDialog({ open, opened, week, onClose, onSaved }: {
 interface EditorProps {
   date: string; slot: MealSlot; meal?: MealAssignment;
   save: ReturnType<typeof useSave<MealAssignment | undefined>>;
-  start: RefObject<HTMLButtonElement | null>;
+  start: RefObject<HTMLElement | null>;
   onCancel(): void; onDone(saved?: MealAssignment): void;
 }
 
@@ -73,9 +76,12 @@ function MealEditor(props: EditorProps) {
   const batches = useQuery(queries.batches);
   // The list can have a recipe that another device added after `recipes` was loaded.
   const [listed, setListed] = useState<RecipeUse>();
-  if (recipes.data && members.data && batches.data) {
-    const known = !listed || recipes.data.some((recipe) => recipe.id === listed.id);
-    const choices = { recipes: known ? recipes.data : [...recipes.data, listed], members: members.data, batches: batches.data };
+  const known = useMemo(() => {
+    if (!recipes.data || !listed || recipes.data.some((recipe) => recipe.id === listed.id)) return recipes.data;
+    return [...recipes.data, listed];
+  }, [recipes.data, listed]);
+  if (known && members.data && batches.data) {
+    const choices = { recipes: known, members: members.data, batches: batches.data };
     const empty = !choices.members.length || (!choices.recipes.length && !batchChoices(choices.batches, 0, props.meal?.batchId).length);
     if (!empty) return <MealFields {...props} {...choices} listed={listed} onListed={setListed} />;
     return (
@@ -130,8 +136,11 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
     })),
   ];
 
+  const choices = useMemo(() => recipeOptions(recipes), [recipes]);
+  const startsAt = useCallback((control: HTMLElement | null) => { start.current = control; }, [start]);
+
   // The choices can arrive after the dialog opened. The first useful control then takes the focus.
-  useEffect(() => start.current?.focus(), [start]);
+  useEffect(() => { if (!isTouchScreen()) start.current?.focus(); }, [start]);
 
   function chooseRecipe(recipe: string) {
     const available = batchOptions(recipe).some((option) => option.value === form.batch);
@@ -162,15 +171,15 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
         </div>
         {!usesCookedBatch && (
           <div className="grid min-w-0 gap-2">
-            <Choice
-              label="Recipe" placeholder="Choose a recipe" triggerRef={start} value={form.recipe} onChange={chooseRecipe}
-              options={recipes.map((recipe) => ({ value: String(recipe.id), label: recipe.name }))}
+            <SearchChoice
+              label="Recipe" placeholder="Choose a recipe" emptyText="No recipe matches your search." inputRef={startsAt}
+              options={choices} value={form.recipe} onChange={chooseRecipe}
             />
             <RecipeHistoryButton disabled={pending} onChoose={(recipe) => { onListed(recipe); chooseRecipe(String(recipe.id)); }} />
           </div>
         )}
         <Choice
-          label="Cooking batch" triggerRef={usesCookedBatch ? start : undefined} options={batchOptions(form.recipe)}
+          label="Cooking batch" triggerRef={usesCookedBatch ? startsAt : undefined} options={batchOptions(form.recipe)}
           value={form.batch} onChange={(batch) => change({ batch })}
         />
         {form.batch === newBatch && (
