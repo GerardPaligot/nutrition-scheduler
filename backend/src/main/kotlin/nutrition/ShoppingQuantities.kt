@@ -58,15 +58,18 @@ internal data class MeasuredQuantity(val exact: ExactQuantity, val unit: Ingredi
 internal data class AtHomeEntry(val quantity: MeasuredQuantity?, val version: Long)
 
 internal class IngredientTotal(val name: String, val section: String?, val quantity: ExactQuantity) {
-    fun toBuy(entry: AtHomeEntry?): ExactQuantity = entry?.quantity?.let { quantity.minusOrZero(it.exact) } ?: quantity
+    /** What a parent can really buy: the exact quantity that is missing, rounded up only once. */
+    fun toBuy(entry: AtHomeEntry?): ExactQuantity =
+        (entry?.quantity?.let { quantity.minusOrZero(it.exact) } ?: quantity).roundedUp()
 
-    /** [bought] is the quantity to buy that a parent ticked. The line stays ticked until more than that is needed. */
+    /** [bought] is the quantity to buy that a parent ticked. The line stays ticked until the quantity to buy is larger. */
     fun line(key: IngredientKey, entry: AtHomeEntry?, bought: ExactQuantity?): ShoppingLine {
         val atHome = entry?.quantity
         val toBuy = toBuy(entry)
+        // Ticks saved before the quantity to buy was rounded are exact. A tick for 1.25 must still cover the 2 now shown.
         return ShoppingLine(key.ingredientId, name, key.family, quantity.amount(key.family),
             atHome?.let { Amount(it.exact.displayEntry(it.unit), it.unit) }, toBuy.amount(key.family), entry?.version ?: 0,
-            bought != null && toBuy <= bought, section)
+            bought != null && toBuy <= bought.roundedUp(), section)
     }
 }
 
@@ -84,6 +87,9 @@ internal class ExactQuantity private constructor(val numerator: BigInteger, val 
 
     fun minusOrZero(other: ExactQuantity): ExactQuantity =
         reduced((numerator * other.denominator - other.numerator * denominator).max(BigInteger.ZERO), denominator * other.denominator)
+
+    /** The next whole number of grams, milliliters, or counts. */
+    fun roundedUp(): ExactQuantity = ExactQuantity((numerator + denominator - BigInteger.ONE) / denominator, BigInteger.ONE)
 
     fun amount(family: MeasurementFamily): Amount {
         val large = numerator >= denominator * BigInteger.valueOf(1_000)

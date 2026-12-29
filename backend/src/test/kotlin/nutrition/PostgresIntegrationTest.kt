@@ -355,7 +355,7 @@ class PostgresIntegrationTest {
             val expected = list.jsonObject()
             val line = expected.getValue("ingredients").jsonArray.single().jsonObject
             assertEquals(amount("466.667", "G"), line.getValue("required"))
-            assertEquals(amount("466.667", "G"), line.getValue("toBuy"))
+            assertEquals(amount("467", "G"), line.getValue("toBuy"))
             assertEquals(JsonNull, line.getValue("atHome"))
             assertEquals("MASS", line.getValue("family").jsonPrimitive.content)
             assertTrue(line.getValue("ingredientId").jsonPrimitive.long > 0)
@@ -477,13 +477,18 @@ class PostgresIntegrationTest {
             changeBatch(4, "2030-01-21", 18)
             assertEquals(amount("200", "G"), shoppingLines(cookie, week).getValue("Pasta MASS").getValue("toBuy"))
 
-            // Five of twelve portions need 333 1/3 g. A credit saved as 333.334 g would later leave 333.333 g to buy.
+            // Five of twelve portions need 333 1/3 g. A credit saved as 333.334 g would later leave nothing to buy.
             changeBatch(5, "2030-01-21", 5)
             val fraction = haveEnough(cookie, csrf, week, shoppingLines(cookie, week).getValue("Pasta MASS")).jsonObject()
             assertEquals(amount("333.334", "G"), fraction.getValue("atHome"))
             assertEquals(amount("0", "G"), fraction.getValue("toBuy"))
-            changeBatch(6, "2030-01-21", 10)
-            assertEquals(amount("333.334", "G"), shoppingLines(cookie, week).getValue("Pasta MASS").getValue("toBuy"))
+            val recipes = client.get("/api/recipes") { header(HttpHeaders.Cookie, cookie) }.bodyAsText()
+            val recipe = Json.parseToJsonElement(recipes).jsonArray.single().jsonObject
+            assertEquals(HttpStatusCode.OK, client.put("/api/recipes/${recipe.long("id")}") {
+                writeHeaders(origin, cookie, csrf)
+                setBody("""{"name":"Bolognese","basePortions":12,"version":1,"ingredients":[{"name":"Pasta","quantity":"800.0004","unit":"G"}]}""")
+            }.status)
+            assertEquals(amount("1", "G"), shoppingLines(cookie, week).getValue("Pasta MASS").getValue("toBuy"))
         }
     }
 
@@ -635,6 +640,39 @@ class PostgresIntegrationTest {
             val grown = parent.line(week, "Pasta MASS")
             assertEquals(amount("200", "G"), grown.getValue("toBuy"))
             assertFalse(grown.flag("ticked"))
+        }
+    }
+
+    @Test
+    fun `a tick covers the rounded quantity to buy also when it was saved before the rounding`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val parent = device(database, "Main household")
+            val batch = parent.planShopping("2030-01-21")
+            val week = ShoppingWeek("2030-01-21", "2030-01-27")
+            var version = 1
+            /** Changes the portions, which need a quarter of an onion each, and returns the line of the onions. */
+            suspend fun cookFor(portions: Int): JsonObject {
+                assertEquals(HttpStatusCode.OK, parent.send(HttpMethod.Put, "/api/batches/$batch",
+                    """{"cookDate":"2030-01-21","fixedYield":$portions,"version":${version++}}""").status)
+                return parent.line(week, "Onion COUNT")
+            }
+
+            val onions = cookFor(5)
+            assertEquals(amount("1.25", "COUNT"), onions.getValue("required"))
+            assertEquals(amount("2", "COUNT"), onions.getValue("toBuy"))
+            val unrounded = JsonObject(onions + ("toBuy" to amount("1.25", "COUNT")))
+            assertEquals(HttpStatusCode.Conflict, parent.tick(week, unrounded).status)
+            assertEquals(HttpStatusCode.OK, parent.tick(week, onions).status)
+            assertTrue(cookFor(7).flag("ticked"))
+            val grown = cookFor(9)
+            assertEquals(amount("3", "COUNT"), grown.getValue("toBuy"))
+            assertFalse(grown.flag("ticked"))
+
+            assertEquals(HttpStatusCode.OK, parent.tick(week, grown).status)
+            database.query { exec("UPDATE shopping_list_ticks SET numerator = 5, denominator = 4") }
+            assertFalse(parent.line(week, "Onion COUNT").flag("ticked"))
+            assertTrue(cookFor(5).flag("ticked"))
         }
     }
 
