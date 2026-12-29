@@ -82,10 +82,6 @@ export function groupDinerIds(group: DinerGroup, members: { id: number; role: 'A
   return members.filter((member) => group === 'everyone' || member.role === role).map((member) => member.id);
 }
 
-export function plannedPortions(dinerIds: Iterable<number>, override: number | null) {
-  return override ?? new Set(dinerIds).size;
-}
-
 export const maximumPortions = 2147483647;
 
 export function validPortions(count: number | null): count is number {
@@ -93,6 +89,7 @@ export function validPortions(count: number | null): count is number {
 }
 
 export const portionsProblem = 'Enter a positive whole number of portions.';
+export const automaticPortions = 'automatic';
 export const noBatch = 'none';
 export const newBatch = 'new';
 
@@ -104,15 +101,29 @@ export interface MealForm {
   batch: string;
   cookDate: string;
   dinerIds: number[];
-  customPortions: boolean;
-  portions: number | null;
+  /** `automaticPortions` follows the diners. A number was set by hand, and null is a field that was cleared. */
+  portions: typeof automaticPortions | number | null;
   version?: number;
+}
+
+/** One portion for each diner. Without a diner, there is no useful number to show. */
+function dinerPortions(dinerIds: number[]) {
+  return dinerIds.length || null;
+}
+
+export function shownPortions({ dinerIds, portions }: Pick<MealForm, 'dinerIds' | 'portions'>) {
+  return portions === automaticPortions ? dinerPortions(dinerIds) : portions;
+}
+
+/** The portions to keep after an edit of the total. Only an edit back to the automatic total follows the diners again. */
+export function editedPortions(dinerIds: number[], count: number | null): MealForm['portions'] {
+  return count === dinerPortions(dinerIds) ? automaticPortions : count;
 }
 
 export function mealProblem(form: MealForm, usesCookedBatch: boolean) {
   if (!usesCookedBatch && form.recipe === null) return 'Choose a recipe.';
   if (form.dinerIds.length === 0) return 'Select at least one diner.';
-  if (form.customPortions && !validPortions(form.portions)) return portionsProblem;
+  if (form.portions !== automaticPortions && !validPortions(form.portions)) return portionsProblem;
   return '';
 }
 
@@ -125,7 +136,7 @@ export function toMealRequest(form: MealForm) {
     batchId: linked ? Number(form.batch) : null,
     newCookDate: form.batch === newBatch ? form.cookDate : null,
     dinerIds: form.dinerIds,
-    portionOverride: form.customPortions ? form.portions : null,
+    portionOverride: form.portions === automaticPortions ? null : form.portions,
     version: form.version,
   };
 }

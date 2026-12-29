@@ -15,7 +15,11 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - Set up the household members and identify adults and children. The planner offers Everyone, Parents, and Kids as shortcuts, alongside individual selection.
 - If another device changed a member after a parent started to edit it, the save is refused and keeps what the parent typed. The parent can then reload the member. This applies to all members, also those added earlier.
 - Plan lunches and dinners. A slot can be empty, contain a meal shared by the household, or contain multiple assignments for different diners. A meal can also be assigned to a single person.
-- Each assignment specifies the date, lunch or dinner, recipe, diners, and total portions. Start with one portion per selected diner and allow the total to be edited.
+- Each assignment specifies the date, lunch or dinner, recipe, diners, and total portions.
+- The total starts with one portion per selected diner. It follows the diners until a parent changes it. Until then, it is empty while no diner is selected, and saving asks for a diner.
+- A parent changes the total with **−** and **+**, or types it. The **−** button never goes below 1, and is not available while the total is empty. An empty total, or one that is not a positive whole number, is refused.
+- After a parent changes the total, it stays the same when the diners change. If the parent sets it back to the number of selected diners, it follows them again. The meal dialog does not show whether a total was set by hand.
+- These rules also apply to meals saved earlier. A total that was set by hand stays, and a total that followed the diners still follows them.
 - Count adult and child portions equally for ingredient scaling. Portions from a batch can be assigned to any combination of adults and children.
 - Edit or move one assignment independently of other assignments, including those served from the same batch.
 

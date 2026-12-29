@@ -1,8 +1,6 @@
 import { devices, expect, test, type Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
-import { apiSession, chooseOption, confirmRemoval, household, pairDevice } from './fixtures';
-
-const phoneScreen = { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true };
+import { apiSession, chooseOption, confirmRemoval, household, pairDevice, phoneScreen } from './fixtures';
 
 async function seed(page: Page, origin: string) {
   const { write, tag } = await apiSession(page, origin);
@@ -430,7 +428,7 @@ test('a decimal comma in a number of portions is reported instead of saved as an
   await pairDevice(page);
   const { recipe } = await seed(page, baseURL!);
   await page.goto(`/#recipes/${recipe.id}/edit`);
-  const portions = page.getByLabel('Base portions');
+  const portions = page.getByRole('textbox', { name: 'Base portions' });
   await expect(portions).toHaveValue('4');
   for (const typed of ['2,5', '2.5']) {
     await portions.fill(typed);
