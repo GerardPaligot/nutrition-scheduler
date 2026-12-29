@@ -123,7 +123,7 @@ Base UI controls need the helpers in `frontend/tests/fixtures.ts`:
 
 - `chooseOption` chooses from a select by visible text. Playwright's `selectOption` works only on native selects.
 - `confirmRemoval` answers a removal question. The page does not use browser dialogs.
-- A number field is a text input, so find it with `getByRole('textbox')` or `getByLabel`.
+- A number field is a text input, so find it with `getByRole('textbox')`. `getByLabel` also finds its **−** and **+** buttons, because their names contain the label.
 
 To check data after the restart, include `survives a restart` in the test name. Skip the test unless `SMOKE_RESTART_CHECK` is set, as `recipes.spec.ts` does.
 

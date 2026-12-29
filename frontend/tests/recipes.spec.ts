@@ -18,7 +18,7 @@ const bolognese = [
 async function addRecipe(page: Page, name: string, lines: readonly (readonly [string, string, keyof typeof unitLabels])[]) {
   await page.getByRole('link', { name: 'Add recipe' }).click();
   await page.getByLabel('Recipe name').fill(name);
-  await page.getByLabel('Base portions').fill('12');
+  await page.getByRole('textbox', { name: 'Base portions' }).fill('12');
   for (const [index, [ingredient, quantity, unit]] of lines.entries()) {
     if (index > 0) await page.getByRole('button', { name: 'Add ingredient', exact: true }).click();
     await page.getByLabel('Ingredient', { exact: true }).nth(index).fill(ingredient);
@@ -81,17 +81,17 @@ test('a phone-sized and desktop session share recipe edits and reject stale save
   await desktop.getByRole('link', { name, exact: true }).click();
   await desktop.getByRole('link', { name: 'Edit recipe' }).click();
   await phone.getByRole('link', { name: 'Edit recipe' }).click();
-  await expect(phone.getByLabel('Base portions')).toHaveValue('12');
-  await desktop.getByLabel('Base portions').fill('10');
+  await expect(phone.getByRole('textbox', { name: 'Base portions' })).toHaveValue('12');
+  await desktop.getByRole('textbox', { name: 'Base portions' }).fill('10');
   await desktop.getByRole('button', { name: 'Save recipe' }).click();
   await expect(desktop.locator('#recipe-yield')).toHaveText('10 portions');
 
-  await phone.getByLabel('Base portions').fill('8');
+  await phone.getByRole('textbox', { name: 'Base portions' }).fill('8');
   await phone.getByRole('button', { name: 'Save recipe' }).click();
   await expect(phone.getByRole('status')).toContainText('changed on another device');
-  await expect(phone.getByLabel('Base portions')).toHaveValue('8');
+  await expect(phone.getByRole('textbox', { name: 'Base portions' })).toHaveValue('8');
   await phone.getByRole('button', { name: 'Reload latest recipe' }).click();
-  await expect(phone.getByLabel('Base portions')).toHaveValue('10');
+  await expect(phone.getByRole('textbox', { name: 'Base portions' })).toHaveValue('10');
   await phone.getByRole('link', { name: 'Cancel' }).click();
   await phone.reload();
   await expect(phone.locator('#recipe-yield')).toHaveText('10 portions');

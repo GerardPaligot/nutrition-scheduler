@@ -8,7 +8,7 @@ import { queries, useSave } from '../data';
 import { errorMessage, isOutdated, type HouseholdMember } from '../scripts/api';
 import { batchChoices, type Batch } from '../scripts/batch-model';
 import {
-  dayLabel, groupDinerIds, mealProblem, mealSlots, newBatch, noBatch, plannedPortions, toMealRequest,
+  automaticPortions, dayLabel, editedPortions, groupDinerIds, mealProblem, mealSlots, newBatch, noBatch, shownPortions, toMealRequest,
   type DinerGroup, type MealAssignment, type MealForm, type MealSlot, type PlannedWeek,
 } from '../scripts/planner-model';
 import type { RecipeUse } from '../scripts/history-model';
@@ -111,8 +111,7 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
     batch: meal?.batchId == null ? noBatch : String(meal.batchId),
     cookDate: meal?.date ?? date,
     dinerIds: meal?.diners.map((diner) => diner.id) ?? [],
-    customPortions: meal?.portionOverride != null,
-    portions: meal?.portionOverride ?? null,
+    portions: meal?.portionOverride ?? automaticPortions,
     version: meal?.version,
   });
   const form = draft.value;
@@ -195,16 +194,10 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
             ))}
           </div>
         </fieldset>
-        <div className="grid gap-1">
-          <CheckInput
-            label="Set portions manually" checked={form.customPortions}
-            onChange={(customPortions) => change({ customPortions, portions: customPortions ? plannedPortions(form.dinerIds, null) : null })}
-          />
-          <PortionsInput
-            label="Portions" readOnly={!form.customPortions} onChange={(portions) => change({ portions })}
-            value={form.customPortions ? form.portions : plannedPortions(form.dinerIds, null)}
-          />
-        </div>
+        <PortionsInput
+          label="Portions" value={shownPortions(form)}
+          onChange={(count) => draft.change(({ dinerIds }) => ({ portions: editedPortions(dinerIds, count) }))}
+        />
       </div>
       <div className="grid gap-3 border-t border-line px-5 py-3">
         <Message role="alert">{message}</Message>

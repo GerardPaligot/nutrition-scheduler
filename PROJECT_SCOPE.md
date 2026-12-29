@@ -15,7 +15,11 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - Set up the household members and identify adults and children. The planner offers Everyone, Parents, and Kids as shortcuts, alongside individual selection.
 - If another device changed a member after a parent started to edit it, the save is refused and keeps what the parent typed. The parent can then reload the member. This applies to all members, also those added earlier.
 - Plan lunches and dinners. A slot can be empty, contain a meal shared by the household, or contain multiple assignments for different diners. A meal can also be assigned to a single person.
-- Each assignment specifies the date, lunch or dinner, recipe, diners, and total portions. Start with one portion per selected diner and allow the total to be edited.
+- Each assignment specifies the date, lunch or dinner, recipe, diners, and total portions.
+- The total starts with one portion per selected diner. It follows the diners until a parent changes it. Until then, it is empty while no diner is selected, and saving asks for a diner.
+- A parent changes the total with **−** and **+**, or types it. The **−** button never goes below 1, and is not available while the total is empty. An empty total, or one that is not a positive whole number, is refused.
+- After a parent changes the total, it stays the same when the diners change. If the parent sets it back to the number of selected diners, it follows them again. The meal dialog does not show whether a total was set by hand.
+- These rules also apply to meals saved earlier. A total that was set by hand stays, and a total that followed the diners still follows them.
 - Count adult and child portions equally for ingredient scaling. Portions from a batch can be assigned to any combination of adults and children.
 - Edit or move one assignment independently of other assignments, including those served from the same batch.
 
@@ -74,14 +78,19 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 
 - Generate a list for a selected range of cook dates. Count each batch in that range once, including all portions being prepared in that batch.
 - Sum scaled quantities for the same ingredient in compatible units. Show each line’s required quantity, amount already available at home, and quantity to buy.
-- Let the user enter an amount already available or choose **Have enough**. The quantity to buy is `max(required − already available, 0)`.
+- Let the user enter an amount already available or choose **Have enough**. The quantity to buy is `max(required − already available, 0)`, rounded up.
+- Round the quantity to buy up to a whole count, gram, or milliliter, because nobody can buy 0.75 of a lemon. For example, 0.75 becomes 1, 466.667 g becomes 467 g, and 2 stays 2. Nothing to buy stays 0. From 1 kg or 1 l, the list shows kilograms or liters with up to three decimals, such as 1.25 kg.
+- Round only once, after the batches are added together and the amount at home is subtracted. Two batches that need 0.75 of a lemon each give 2 to buy. Two batches that need 0.5 each give 1.
+- The rounding changes only the quantity to buy. The required quantity, the amount at home, and the quantities of recipes, batches, and the cooking mode keep their fractions. The quantity of an item that a parent adds stays as typed. Package sizes, such as a 1 kg bag of flour, are not considered.
 - Save these edits with the shopping list for the selected date range. Another range is another list, with its own amounts already available. If the user changes the plan and refreshes the list, keep the amount already entered and recalculate the quantity to buy. **Have enough** credits the current required quantity, so additional demand can show up on a later refresh.
 
 ### Shopping in the store
 
 - A parent can tick and untick each item of the list. A ticked item stays in its place and looks different from the items that remain to buy.
 - The ticks are saved with the list for the selected date range. The other device shows them when it returns to the page or refreshes the list. The application does not poll.
-- A tick covers the quantity to buy at that moment. If the plan or the amount at home later raises the quantity to buy above it, the item is no longer ticked. A smaller or equal quantity keeps the tick. If the quantity to buy later falls back to the ticked quantity or less, the item is ticked again.
+- A tick covers the rounded quantity to buy at that moment. If the plan or the amount at home later raises the quantity to buy above it, the item is no longer ticked. A smaller or equal quantity keeps the tick. If the quantity to buy later falls back to the ticked quantity or less, the item is ticked again.
+- For example, a parent ticks 2 lemons when the plan needs 1.25. The tick stays when the plan needs 1.75, because 2 are still enough. It goes when the plan needs 2.25.
+- A tick that was saved before the list rounded its quantities covers its quantity rounded up. An earlier tick for 1.25 lemons therefore covers 2.
 - When a parent changes the amount at home and the item stays ticked, the tick covers the new quantity to buy. After **Have enough**, any additional demand therefore removes the tick.
 - If a tick cannot be saved, the item says so and keeps its earlier state.
 - A parent can add an item that no recipe contains, such as milk or dish soap, with an optional quantity. They can edit it, tick it, and remove it. An added item belongs to the list for its date range. Changes to the plan never remove it, and its quantity is never combined with the ingredients of recipes.

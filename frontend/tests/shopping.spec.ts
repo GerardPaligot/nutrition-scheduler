@@ -412,6 +412,26 @@ test('a tick is saved for both devices and follows the quantity to buy', async (
   await partner.close();
 });
 
+test('the quantity to buy is rounded up and a tick covers the rounded quantity', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { pasta, onion, cookFor } = await planPasta(await shoppingSession(page, baseURL!), '2027-09-13');
+  await cookFor(7);
+  await page.goto('/#shopping/2027-09-13/2027-09-19');
+  await expectLine(shoppingLine(page, pasta), '466.667 g', 'None', '467 g');
+  await expectLine(shoppingLine(page, onion), '0.584', 'None', '1');
+  await tickBox(page, onion).click();
+  await expect(tickBox(page, onion)).toBeChecked();
+
+  await cookFor(8);
+  await page.getByRole('button', { name: 'Refresh list' }).click();
+  await expectLine(shoppingLine(page, onion), '0.667', 'None', '1');
+  await expect(tickBox(page, onion)).toBeChecked();
+  await cookFor(15);
+  await page.getByRole('button', { name: 'Refresh list' }).click();
+  await expectLine(shoppingLine(page, onion), '1.25', 'None', '2');
+  await expect(tickBox(page, onion)).not.toBeChecked();
+});
+
 /** The color of the text that a parent no longer needs. */
 function mutedColor(page: Page) {
   return page.getByRole('region', { name: 'Items to buy' }).getByRole('term').first().evaluate((term) => getComputedStyle(term).color);

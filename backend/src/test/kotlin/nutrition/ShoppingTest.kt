@@ -95,8 +95,44 @@ class ShoppingTest {
         val covered = shoppingLines(third, credited, emptyMap()).single()
         assertEquals("0.334", covered.atHome?.quantity)
         assertEquals("0", covered.toBuy.quantity)
-        // A credit of 0.334 would leave 0.333.
-        assertEquals("0.334", shoppingLines(ingredientTotals(listOf(batch(1, 1, 2)), recipes), credited, emptyMap()).single().toBuy.quantity)
+        // A credit of 0.334 would leave nothing to buy.
+        val grown = ingredientTotals(listOf(batch(1, 1, 1)), mapOf(1L to ShoppingRecipe(1, listOf(ingredient(1, "Onion", "0.3335")))))
+        assertEquals("1", shoppingLines(grown, credited, emptyMap()).single().toBuy.quantity)
+    }
+
+    @Test
+    fun `the quantity to buy is rounded up to a whole count and the required one stays exact`() {
+        for ((required, toBuy) in listOf("0.75" to "1", "1.5" to "2", "2" to "2")) {
+            val line = line(required, IngredientUnit.COUNT, null)
+            assertEquals(Amount(required, IngredientUnit.COUNT), line.required)
+            assertEquals(Amount(toBuy, IngredientUnit.COUNT), line.toBuy)
+        }
+    }
+
+    @Test
+    fun `the quantity to buy is rounded up to a whole gram or milliliter`() {
+        for ((small, large) in listOf(IngredientUnit.G to IngredientUnit.KG, IngredientUnit.ML to IngredientUnit.L)) {
+            val recipes = mapOf(1L to ShoppingRecipe(12, listOf(ingredient(1, "Potatoes", "800", small))))
+            val fraction = shoppingLines(listOf(batch(1, 1, 7)), recipes).single()
+            assertEquals(Amount("466.667", small), fraction.required)
+            assertEquals(Amount("467", small), fraction.toBuy)
+            assertEquals(Amount("1.25", large), line("1.25", large, null).toBuy)
+            val almostLarge = line("999.5", small, null)
+            assertEquals(Amount("999.5", small), almostLarge.required)
+            assertEquals(Amount("1", large), almostLarge.toBuy)
+        }
+    }
+
+    @Test
+    fun `the quantity to buy is rounded once after the batches are added and the quantity at home is subtracted`() {
+        for ((each, toBuy) in listOf("0.75" to "2", "0.5" to "1")) {
+            val recipes = mapOf(1L to ShoppingRecipe(1, listOf(ingredient(1, "Lemon", each))))
+            assertEquals(toBuy, shoppingLines(listOf(batch(1, 1, 1), batch(2, 1, 1)), recipes).single().toBuy.quantity)
+        }
+        for ((atHome, toBuy) in listOf("1" to "1", "0.5" to "1", "1.5" to "0")) {
+            val line = line("1.5", IngredientUnit.COUNT, entry(atHome, IngredientUnit.COUNT))
+            assertEquals(listOf("1.5", atHome, toBuy), listOf(line.required.quantity, line.atHome?.quantity, line.toBuy.quantity))
+        }
     }
 
     @Test
@@ -128,12 +164,13 @@ class ShoppingTest {
     }
 
     @Test
-    fun `a tick compares exact quantities and not the rounded ones on screen`() {
-        val third = grams("1", 1, 3)
-        assertTrue(ticked(third, grams("2", 1, 6)))
-        // Both show 0.334 g.
-        assertFalse(ticked(third, grams("0.3334")))
-        assertTrue(ticked(grams("0.3334"), third))
+    fun `a tick covers the rounded quantity to buy`() {
+        // The list showed 2 for a need of 1.25. A tick from before the rounding holds the exact 1.25.
+        for (bought in listOf(grams("2"), grams("1.25"))) {
+            assertTrue(ticked(bought, grams("1.25")))
+            assertTrue(ticked(bought, grams("1.75")))
+            assertFalse(ticked(bought, grams("2.25")))
+        }
     }
 
     @Test
