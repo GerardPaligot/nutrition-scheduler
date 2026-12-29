@@ -30,8 +30,9 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - When no recipe matches, the list says so and the recipe of the meal does not change.
 - Escape closes the list first, and then the dialog. Enter chooses the highlighted recipe, or opens the list. In this field, it never saves the meal.
 - On a touch screen, the dialog opens without selecting the field, so that the on-screen keyboard does not cover the form.
-- A meal from a cooked batch does not offer the search, because the batch sets its recipe. Recipes and meals saved earlier need no change.
-- When a parent chooses another recipe, a planned batch of the previous recipe is replaced by **No batch**.
+- The search is not available while the meal uses a cooked batch that a parent chose, or that was saved with the meal, because the batch sets the recipe. It stays available when the application [selected the batch automatically](#cooking-batches). Recipes and meals saved earlier need no change.
+- When a parent changes a saved meal from its cooked batch to **No batch**, the **Recipe** field returns with the recipe that the batch came from. It is empty if no recipe matches the batch.
+- When a parent chooses another recipe, the **Cooking batch** field [selects a batch of that recipe](#cooking-batches), or **No batch** if none matches.
 - Search by ingredient, tags, and favorites are not included. The recipe library page has no search.
 
 ### Copy an earlier week
@@ -47,7 +48,7 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 
 ### Recipes not eaten lately
 
-- While planning a meal, a parent can open the list **What haven't we eaten lately?** and choose a recipe from it. The choice fills in the recipe of the meal. Nothing is saved before the parent saves the meal. A meal from a cooked batch does not offer the list, because the batch sets its recipe.
+- While planning a meal, a parent can open the list **What haven't we eaten lately?** and choose a recipe from it. The choice fills in the recipe of the meal and [selects a batch](#cooking-batches), like a choice in the **Recipe** field. Nothing is saved before the parent saves the meal. The list is available in the same cases as the [recipe search](#search-for-a-recipe).
 - The list has every recipe of the household. It starts with the recipe eaten longest ago, and each recipe shows when it was last eaten, such as "5 weeks ago". Recipes that were never planned are in a separate group, **Never planned**.
 - A recipe counts as eaten on the date of its most recent meal, today or earlier. The cook date does not count. Today follows the household time zone. The application does not know whether a planned meal was really eaten, so every past meal counts.
 - A recipe that is planned for a later date shows the nearest of these dates, so that it is not planned twice by accident. A recipe that has only later meals shows "Not eaten yet", after the recipes that were eaten.
@@ -69,6 +70,14 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - Start with a batch size that follows the total assigned portions. Allow a fixed size when the household wants to prepare extras. A fixed batch keeps its planned size when assignments change, and any unassigned portions remain available for another meal.
 - Flag assignments that exceed the capacity of a fixed batch so the shortage is visible.
 - Store past batches independently of the saved recipe, with the recipe name and ingredient quantities used for the batch. Editing the saved recipe leaves the historical batch intact.
+- When a parent chooses a recipe for a meal, the **Cooking batch** field selects a matching batch of that recipe. A cooked batch comes first, then a planned batch. Among several of the same kind, the one with the latest cook date is selected. If they have the same date, the newest is selected.
+- A batch matches when its cook date is on or before the date of the meal. A cooked batch, or a planned batch with a fixed size, also needs enough unassigned portions for the meal. While the total of the meal is empty, one portion is enough. A planned batch without a fixed size always has enough. There is no age limit on a cooked batch.
+- The meal dialog says when a batch was selected automatically. The parent can choose another batch, **No batch**, or **Plan a new batch**. Nothing is saved before the parent saves the meal.
+- Until the parent chooses a batch option, a change to the recipe, the date, or the portions updates the selection. When no batch matches, the field shows **No batch**. After the parent chooses an option, it stays until they choose another recipe. An option chosen before the first recipe of a new meal also stays.
+- Opening a saved meal never changes its batch, also when it was saved without one. Its batch counts as the choice of the parent, so a batch is selected only after the parent chooses another recipe. The portions that the meal already has in a batch count as available to it.
+- This selection also applies to older batches. A batch cooked before the application recorded its recipe is matched to the newest recipe with the same name. If no recipe has that name, the batch is never selected automatically, but a parent can still choose it.
+- The selection needs the current list of batches. If the application cannot load it when the dialog opens, it selects no batch, and the parent can still choose one.
+- The application never adds a batch to a saved meal that the parent does not edit. Splitting a meal between two batches is not included. [Copying an earlier week](#copy-an-earlier-week) does not use this selection.
 - A planned batch without a fixed size is deleted when it has no meal left. This happens when its last meal is removed, moved to another batch, or changed to no batch, and when a parent removes the fixed size of a batch without meals. The deletion is part of the same save. If the save fails, the batch and its meals stay as they were.
 - A planned batch with a fixed size stays when its last meal is removed, because it still has portions to assign. A parent can remove it by hand. A cooked batch is never deleted.
 - The cooking schedule hides a cooked batch when it has no unassigned portion and all its meals are before today. Today follows the household time zone. The batch stays visible while a meal is planned for today or later. When all batches of a week are hidden, the schedule says so.

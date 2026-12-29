@@ -1,4 +1,4 @@
-import { devices, expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, type Locator, type Page } from '@playwright/test';
 import { apiSession, chooseOption, chooseRecipe, confirmRemoval, household, pairDevice } from './fixtures';
 
 async function seedBatch(page: Page, origin: string, tag = String(Date.now())) {
@@ -50,7 +50,7 @@ test('create a batch from a meal and link servings across weeks', async ({ page,
   await expect(link).toBeVisible();
   const id = (await link.getAttribute('href'))!.split('/').at(-1)!;
 
-  editor = await addServing(page, 'Wednesday, Jan 9', name, member, '2');
+  editor = await addServing(page, 'Wednesday, Jan 9', name, member, '2', 'No batch');
   await editor.getByRole('button', { name: 'Save meal' }).click();
   const wednesday = plannedMeal(page, 'Wednesday, Jan 9', name);
   await wednesday.getByRole('button', { name: `Edit ${name}` }).click();
@@ -314,10 +314,181 @@ test('a cooked batch preserves its ingredients and supplies leftovers without a 
   await leftover.getByRole('button', { name: `Edit ${name}` }).click();
   editor = page.getByRole('dialog');
   await chooseOption(editor.getByRole('combobox', { name: 'Cooking batch' }), 'No batch');
-  await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveValue('');
+  await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveValue(name + ' revised');
   await editor.getByRole('button', { name: 'Cancel' }).click();
   await leftover.getByRole('link').click();
   await expect(card).toContainText('Cooked yield: 6 portions · 5 allocated · 1 unassigned');
+});
+
+const automaticNote = (editor: Locator) => editor.getByText('This batch was selected automatically.', { exact: true });
+const batchField = (editor: Locator) => editor.getByRole('combobox', { name: 'Cooking batch' });
+
+async function expectAutomatic(editor: Locator, batchId: number) {
+  await expect(batchField(editor)).toHaveText(batchOption(String(batchId)));
+  await expect(automaticNote(editor)).toBeVisible();
+}
+
+async function expectNoBatch(editor: Locator) {
+  await expect(batchField(editor)).toHaveText('No batch');
+  await expect(automaticNote(editor)).toBeHidden();
+}
+
+/** Saves the open meal dialog, and returns the meal as the server has it. */
+async function saveMeal(page: Page, method: 'POST' | 'PUT' = 'POST') {
+  const saved = page.waitForResponse((response) => response.url().includes('/api/planner/meals') && response.request().method() === method);
+  await page.getByRole('dialog').getByRole('button', { name: 'Save meal' }).click();
+  const response = await saved;
+  expect(response.ok()).toBe(true);
+  await expect(page.getByRole('dialog')).toBeHidden();
+  return response.json();
+}
+
+test('a meal uses the cooked batch of its recipe, and the parent can still change the recipe', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const other = await planBatch(page, baseURL!, '2033-02-07', 2);
+  const { write, name, member, meal, path, version } = await planBatch(page, baseURL!, '2026-01-05', 2);
+  await write('POST', `${path}/cook`, { cookDate: '2026-01-05', cookedYield: 5, version: await version() });
+  await page.goto('/#planner/2026-01-05');
+  const editor = await addServing(page, 'Wednesday, Jan 7', name, member.name, '3');
+  await expectAutomatic(editor, meal.batchId);
+  await expect(batchField(editor)).toContainText('Cooked');
+  const recipe = editor.getByRole('combobox', { name: 'Recipe' });
+  await chooseRecipe(recipe, other.name);
+  await expectNoBatch(editor);
+  await chooseRecipe(recipe, name);
+  await expectAutomatic(editor, meal.batchId);
+  expect(await saveMeal(page)).toMatchObject({ date: '2026-01-07', batchId: meal.batchId, recipeId: null, portions: 3 });
+
+  await plannedMeal(page, 'Wednesday, Jan 7', name).getByRole('button', { name: `Edit ${name}` }).click();
+  await expect(batchField(editor)).toHaveText(batchOption(String(meal.batchId)));
+  await expect(automaticNote(editor)).toBeHidden();
+  await expect(recipe).toBeHidden();
+});
+
+test('a planned batch is selected only while the date and the portions of the meal fit', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { write, name, member, meal, path, version } = await planBatch(page, baseURL!, '2033-02-14', 2);
+  await write('PUT', path, { cookDate: '2033-02-14', fixedYield: 4, version: await version() });
+  await page.goto('/#planner/2033-02-14');
+  const editor = await addServing(page, 'Wednesday, Feb 16', name, member.name, '2');
+  await expectAutomatic(editor, meal.batchId);
+  const portions = editor.getByRole('textbox', { name: 'Portions' });
+  await portions.fill('3');
+  await expectNoBatch(editor);
+  await portions.fill('2');
+  await expectAutomatic(editor, meal.batchId);
+  await editor.getByLabel('Meal date').fill('2033-02-13');
+  await expectNoBatch(editor);
+  await editor.getByLabel('Meal date').fill('2033-02-14');
+  await expectAutomatic(editor, meal.batchId);
+  expect(await saveMeal(page)).toMatchObject({ date: '2033-02-14', batchId: meal.batchId });
+});
+
+test('a parent refuses the automatic batch, and only another recipe selects one again', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const other = await planBatch(page, baseURL!, '2033-02-21', 2);
+  const { name, member, meal } = await planBatch(page, baseURL!, '2033-02-21', 2);
+  await page.goto('/#planner/2033-02-21');
+  const editor = await addServing(page, 'Wednesday, Feb 23', name, member.name, '1');
+  await expectAutomatic(editor, meal.batchId);
+  await chooseOption(batchField(editor), 'No batch');
+  await expectNoBatch(editor);
+  await editor.getByRole('textbox', { name: 'Portions' }).fill('3');
+  await editor.getByLabel('Meal date').fill('2033-02-24');
+  await expectNoBatch(editor);
+  expect(await saveMeal(page)).toMatchObject({ date: '2033-02-24', batchId: null, portions: 3 });
+
+  await plannedMeal(page, 'Thursday, Feb 24', name).getByRole('button', { name: `Edit ${name}` }).click();
+  await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveValue(name);
+  await expectNoBatch(editor);
+  await editor.getByRole('textbox', { name: 'Portions' }).fill('2');
+  await expectNoBatch(editor);
+  await chooseRecipe(editor.getByRole('combobox', { name: 'Recipe' }), other.name);
+  await expectAutomatic(editor, other.meal.batchId);
+
+  // Choosing the option that is already shown is a choice too, so a date before the cook date keeps it.
+  await chooseOption(batchField(editor), batchOption(String(other.meal.batchId)));
+  await expect(automaticNote(editor)).toBeHidden();
+  await editor.getByLabel('Meal date').fill('2033-02-20');
+  await expect(batchField(editor)).toHaveText(batchOption(String(other.meal.batchId)));
+});
+
+test('a recipe from the list of recipes not eaten lately selects its batch', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { name, member, meal } = await planBatch(page, baseURL!, '2033-02-28', 2);
+  await page.goto('/#planner/2033-02-28');
+  await mealSlot(page, 'Wednesday, Mar 2').getByRole('button', { name: 'Add meal' }).click();
+  const editor = page.getByRole('dialog', { name: 'Add meal' });
+  await editor.getByRole('button', { name: "What haven't we eaten lately?" }).click();
+  await page.getByRole('dialog', { name: "What haven't we eaten lately?" }).getByRole('button', { name }).click();
+  await expectAutomatic(editor, meal.batchId);
+  await editor.getByRole('checkbox', { name: member.name, exact: true }).check();
+  expect(await saveMeal(page)).toMatchObject({ date: '2033-03-02', batchId: meal.batchId });
+});
+
+test('a saved meal moves to the planned batch of another recipe', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const target = await planBatch(page, baseURL!, '2033-03-07', 2);
+  const { name, meal, path } = await planBatch(page, baseURL!, '2033-03-08', 2);
+  await page.goto('/#planner/2033-03-07');
+  await plannedMeal(page, 'Tuesday, Mar 8', name).getByRole('button', { name: `Edit ${name}` }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit meal' });
+  await chooseRecipe(editor.getByRole('combobox', { name: 'Recipe' }), target.name);
+  await expectAutomatic(editor, target.meal.batchId);
+  expect(await saveMeal(page, 'PUT')).toMatchObject({ id: meal.id, batchId: target.meal.batchId, recipeName: target.name });
+  expect((await page.request.get(`/api${path}`)).status()).toBe(404);
+});
+
+test('a saved meal from a cooked batch selects a batch again after another recipe', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const other = await planBatch(page, baseURL!, '2026-01-12', 2);
+  const { write, name, meal, path, version } = await planBatch(page, baseURL!, '2026-01-13', 2);
+  await write('POST', `${path}/cook`, { cookDate: '2026-01-13', cookedYield: 2, version: await version() });
+  await page.goto('/#planner/2026-01-12');
+  await plannedMeal(page, 'Tuesday, Jan 13', name).getByRole('button', { name: `Edit ${name}` }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit meal' });
+  const recipe = editor.getByRole('combobox', { name: 'Recipe' });
+  await chooseOption(batchField(editor), 'No batch');
+  await expect(recipe).toHaveValue(name);
+  await chooseRecipe(recipe, other.name);
+  await expectAutomatic(editor, other.meal.batchId);
+  // The batch is full, but only with the portions of this meal.
+  await chooseRecipe(recipe, name);
+  await expectAutomatic(editor, meal.batchId);
+});
+
+test('an edited meal can return to its own batch of a fixed size that is full', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const other = await planBatch(page, baseURL!, '2033-03-21', 2);
+  const { write, name, meal, path, version } = await planBatch(page, baseURL!, '2033-03-22', 2);
+  await write('PUT', path, { cookDate: '2033-03-22', fixedYield: 2, version: await version() });
+  await page.goto('/#planner/2033-03-21');
+  await plannedMeal(page, 'Tuesday, Mar 22', name).getByRole('button', { name: `Edit ${name}` }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit meal' });
+  const recipe = editor.getByRole('combobox', { name: 'Recipe' });
+  await chooseRecipe(recipe, other.name);
+  await expectAutomatic(editor, other.meal.batchId);
+  await chooseRecipe(recipe, name);
+  await expectAutomatic(editor, meal.batchId);
+});
+
+test('a batch is not selected from an old list when the refresh fails', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { write, name, member, meal, path, version } = await planBatch(page, baseURL!, '2033-03-28', 2);
+  await write('PUT', path, { cookDate: '2033-03-28', fixedYield: 4, version: await version() });
+  await page.goto('/#planner/2033-03-28');
+  const editor = await addServing(page, 'Wednesday, Mar 30', name, member.name, '2');
+  await expectAutomatic(editor, meal.batchId);
+  await saveMeal(page);
+
+  // The list that the browser still has shows the two portions that the last meal took.
+  await page.route('**/api/batches/options', (route) => route.abort());
+  const failed = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/api/batches/options'));
+  await addServing(page, 'Thursday, Mar 31', name, member.name, '1');
+  await failed;
+  await expectNoBatch(editor);
+  await batchField(editor).click();
+  await expect(page.getByRole('option', { name: batchOption(String(meal.batchId)) })).toBeVisible();
 });
 
 test('two parents share batch changes and an older form cannot change the new plan', async ({ browser, baseURL }) => {

@@ -49,7 +49,7 @@ The backend is one Kotlin package, with one file per feature. A feature file hol
 | [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt) | Weekly meals, diners, and links from meals to batches under `/api/planner`. `PlannerCalendar` determines today's date and the start of a week. |
 | [`WeekCopy.kt`](../../backend/src/main/kotlin/nutrition/WeekCopy.kt) | `/api/planner/copy`: the preview of an earlier week's meals, and their copy to another week. It also defines `currentRecipes`, which finds the recipe of each batch. |
 | [`RecipeHistory.kt`](../../backend/src/main/kotlin/nutrition/RecipeHistory.kt) | `/api/planner/recipes`: every recipe with the date it was last eaten and its nearest later meal. It is read only. |
-| [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) | Cooking batches under `/api/batches`: portion totals, the cooking guide, planned edits, row locks, and the change to cooked. |
+| [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) | Cooking batches under `/api/batches`: portion totals, the source recipe of a cooked batch, the cooking guide, planned edits, row locks, and the change to cooked. |
 | [`Shopping.kt`](../../backend/src/main/kotlin/nutrition/Shopping.kt) | `/api/shopping`: the date range, the batches and meals that the list uses, the saved quantities at home, and the ticks of ingredients. |
 | [`ShoppingItems.kt`](../../backend/src/main/kotlin/nutrition/ShoppingItems.kt) | `/api/shopping/items`: the items that a parent adds to a list, with their ticks. |
 | [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) | Scaling, unit conversion, totals, quantities to buy, and the tick rule for ingredients, for the shopping list and the cooking guide. It has no database or HTTP code. |
@@ -128,17 +128,21 @@ A batch is either planned or cooked. No status column exists. A planned batch ha
 4. **Cooked.** Later recipe edits do not affect the batch. The API rejects changes to its cook date or yield, its deletion, and a second cook request. Its meals stay linked, and meals can still be linked or unlinked.
 5. **Finished.** `isFinished` in [`batch-model.ts`](../../frontend/src/scripts/batch-model.ts) says when the cooking schedule hides a cooked batch. Nothing is stored. `GET /api/batches` still returns the batch, because the planner uses the same response to warn about missing portions. The schedule shows a finished batch only when the address selects it, or while its card holds unsaved input or waits for a request.
 
-`source_recipe_id` only says which recipe a copy uses, and which recipe the meals count for in the recipe history. Take the name and the ingredients of a cooked batch from `recipe_snapshot`, never from its source recipe. The column is null for a batch that was cooked before `V9__batch_source_recipe.sql`. That batch also lost its fixed yield, so its copy follows the portions of its meals.
+`source_recipe_id` says which recipe a copy uses, which recipe the meals count for in the recipe history, and which recipe the meal dialog can select the batch for. Take the name and the ingredients of a cooked batch from `recipe_snapshot`, never from its source recipe. The column is null for a batch that was cooked before `V9__batch_source_recipe.sql`. That batch also lost its fixed yield, so its copy follows the portions of its meals.
 
 The shopping list includes only planned batches with a yield above zero. A cooked batch no longer contributes ingredients.
 
 The backend reports a shortage when meals use more portions than the batch yields. It does not reject the meal.
 
+## Automatic batch selection
+
+The meal dialog selects a batch in the browser, by the [cooking batch rules](../../PROJECT_SCOPE.md#cooking-batches). A new meal holds `automaticBatch` until the parent chooses an option. A saved meal starts with its saved batch or **No batch**, and choosing another recipe sets `automaticBatch` (`chosenRecipe` in [`planner-model.ts`](../../frontend/src/scripts/planner-model.ts)). `matchingBatch` in [`batch-model.ts`](../../frontend/src/scripts/batch-model.ts) finds the batch again on each render. Do not store the result, or it would miss a refresh of the batches. The dialog uses only a list that was loaded after it opened, because saving a meal does not refresh the cached one. The server receives an ordinary batch ID. It accepts a batch of any recipe of the household, also when a meal is edited.
+
 ## Copy of an earlier week
 
 `GET /api/planner/copy?from=…&to=…` returns the meals of the week `from` with their dates in the week `to`, and the meals that the week `to` already has. `POST /api/planner/copy` saves the selected ones and returns the target week.
 
-- **One set of rules.** `copyableMeals` in [`WeekCopy.kt`](../../backend/src/main/kotlin/nutrition/WeekCopy.kt) builds the list for both requests. It moves the dates and finds the recipe of each batch with `currentRecipes`. For a cooked batch without a `source_recipe_id`, `currentRecipes` takes the newest recipe with exactly the same name. The recipe history in [`RecipeHistory.kt`](../../backend/src/main/kotlin/nutrition/RecipeHistory.kt) uses the same function. A meal without a recipe has a null `recipeId` in the preview.
+- **One set of rules.** `copyableMeals` in [`WeekCopy.kt`](../../backend/src/main/kotlin/nutrition/WeekCopy.kt) builds the list for both requests. It moves the dates and finds the recipe of each batch with `currentRecipes`. For a cooked batch without a `source_recipe_id`, `currentRecipes` takes the newest recipe with exactly the same name. The recipe history in [`RecipeHistory.kt`](../../backend/src/main/kotlin/nutrition/RecipeHistory.kt) uses the same function, and so does `batchViews` in [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) for the `sourceRecipeId` of a cooked batch. A meal without a recipe has a null `recipeId` in the preview.
 - **Same meals as the preview.** The client sends the version of each selected meal and of its batch. The backend returns 409 and saves nothing if one of them changed, left the week, or lost its recipe.
 - **One transaction.** The copy only inserts rows. It reads the earlier week in a `REPEATABLE READ` transaction and needs no row locks. The versions of the original meals and batches do not change.
 
