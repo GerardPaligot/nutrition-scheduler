@@ -1,5 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test';
-import { chooseOption, confirmRemoval, household, pairDevice, phoneScreen } from './fixtures';
+import { chooseOption, chooseRecipe, confirmRemoval, household, pairDevice, phoneScreen } from './fixtures';
 
 test('show an empty week and navigate across New Year on desktop and mobile', async ({ browser, baseURL }) => {
   for (const device of [{}, devices['Pixel 7']]) {
@@ -59,7 +59,7 @@ type Shortcut = 'Everyone' | 'Parents' | 'Kids';
 async function enterMeal(page: Page, day: string, meal: 'Lunch' | 'Dinner', recipe: string, group?: Shortcut) {
   await slot(page, day, meal).getByRole('button', { name: 'Add meal' }).click();
   const editor = page.getByRole('dialog');
-  await chooseOption(editor.getByRole('combobox', { name: 'Recipe' }), recipe);
+  await chooseRecipe(editor.getByRole('combobox', { name: 'Recipe' }), recipe);
   if (group) await editor.getByRole('button', { name: group, exact: true }).click();
   return editor;
 }

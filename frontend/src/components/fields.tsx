@@ -1,9 +1,11 @@
 import { Checkbox } from '@base-ui/react/checkbox';
+import { Combobox } from '@base-ui/react/combobox';
 import { NumberField } from '@base-ui/react/number-field';
 import { Select } from '@base-ui/react/select';
 import { Check, ChevronDown, Minus, Plus } from 'lucide-react';
-import { createContext, useContext, useId, type ComponentProps, type FormEvent, type ReactNode, type Ref } from 'react';
+import { createContext, useContext, useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode, type Ref } from 'react';
 import { maximumPortions } from '../scripts/planner-model';
+import { matchesSearch } from '../scripts/search-model';
 
 /** Fields are read-only during a request. A disabled field would lose the keyboard focus. */
 const Pending = createContext(false);
@@ -87,6 +89,10 @@ export function PortionsInput({ label, value, onChange }:
 
 export interface Option { value: string; label: string }
 
+const listPopup = 'max-h-(--available-height) max-w-(--available-width) min-w-(--anchor-width) overflow-y-auto rounded-md border border-line bg-panel p-1 shadow-lg outline-none';
+const listItem = 'flex min-h-11 cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-base outline-none data-highlighted:bg-selected fine:min-h-8 fine:text-sm';
+const chosenMark = <Check aria-hidden="true" className="size-4 text-accent" />;
+
 export function Choice({ label, options, value, onChange, placeholder, triggerRef, className = '' }: {
   label: string; options: readonly Option[]; value: string | null; onChange(value: string): void;
   placeholder?: string; triggerRef?: Ref<HTMLButtonElement>; className?: string;
@@ -102,14 +108,11 @@ export function Choice({ label, options, value, onChange, placeholder, triggerRe
         </Select.Trigger>
         <Select.Portal>
           <Select.Positioner alignItemWithTrigger={false} sideOffset={4} collisionPadding={8} className="z-50 outline-none">
-            <Select.Popup className="max-h-(--available-height) max-w-(--available-width) min-w-(--anchor-width) overflow-y-auto rounded-md border border-line bg-panel p-1 shadow-lg outline-none">
+            <Select.Popup className={listPopup}>
               <Select.List>
                 {options.map((option) => (
-                  <Select.Item
-                    key={option.value} value={option.value}
-                    className="flex min-h-11 cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-base outline-none data-highlighted:bg-selected fine:min-h-8 fine:text-sm"
-                  >
-                    <span className="size-4 shrink-0"><Select.ItemIndicator><Check aria-hidden="true" className="size-4 text-accent" /></Select.ItemIndicator></span>
+                  <Select.Item key={option.value} value={option.value} className={listItem}>
+                    <span className="size-4 shrink-0"><Select.ItemIndicator>{chosenMark}</Select.ItemIndicator></span>
                     <Select.ItemText className="min-w-0 wrap-anywhere">{option.label}</Select.ItemText>
                   </Select.Item>
                 ))}
@@ -118,6 +121,91 @@ export function Choice({ label, options, value, onChange, placeholder, triggerRe
           </Select.Positioner>
         </Select.Portal>
       </Select.Root>
+    </div>
+  );
+}
+
+/**
+ * A choice from a long list, which the user searches by typing. The text is only a search, so closing the list shows the
+ * chosen option again. The field is a text area, so that a long name wraps.
+ */
+export function SearchChoice({ label, options, value, onChange, placeholder, emptyText, inputRef }: {
+  label: string; options: readonly Option[]; value: string | null; onChange(value: string): void;
+  placeholder?: string; emptyText: string; inputRef?: Ref<HTMLTextAreaElement>;
+}) {
+  const id = useId();
+  const pending = useContext(Pending);
+  const chosen = options.find((option) => option.value === value) ?? null;
+  const [open, setOpen] = useState(false);
+  const pressOpens = useRef(false);
+  const searching = useRef(false);
+
+  /** Typing then replaces the name. The text of a search stays as it is. */
+  function selectName() {
+    const input = document.activeElement;
+    if (input instanceof HTMLTextAreaElement && input.id === id && input.value === chosen?.label) input.select();
+  }
+
+  return (
+    <div className="grid min-w-0 content-start gap-1.5">
+      <Combobox.Root
+        id={id} items={options} value={chosen} readOnly={pending} required autoHighlight
+        isItemEqualToValue={(option, other) => option.value === other.value}
+        filter={(option: Option, search) => matchesSearch(option.label, search)}
+        // An emptied field is the start of another search, so it keeps the choice.
+        onValueChange={(next) => { if (next !== null) onChange(next.value); }}
+        onInputValueChange={(_, details) => {
+          if (details.reason === 'input-change') {
+            searching.current = true;
+            // Base UI leaves the list closed when the user empties the field, and then nothing would restore the name.
+            setOpen(true);
+          // Base UI puts the chosen name back when the options change, also during a search.
+          } else if (details.reason === 'none' && searching.current) details.cancel();
+        }}
+        open={open} onOpenChange={(next) => { if (!next) searching.current = false; setOpen(next); }}
+        // Base UI restores the name in the render that follows this call.
+        onOpenChangeComplete={(next) => { if (!next) requestAnimationFrame(selectName); }}
+      >
+        <label htmlFor={id} className="field-label">{label}</label>
+        <div className="relative">
+          <Combobox.Input
+            placeholder={placeholder} render={<textarea ref={inputRef} rows={1} />}
+            className="field-box block field-sizing-content resize-none py-[9px] pr-9 wrap-anywhere fine:py-[7px]"
+            // Base UI sets these only on an input element.
+            role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-autocomplete={pending ? 'none' : 'list'}
+            autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
+            onFocus={selectName}
+            onMouseDown={() => { pressOpens.current = !open; }}
+            // The browser puts the caret where the user pressed, sometimes only after this event.
+            onClick={() => { if (pressOpens.current) requestAnimationFrame(selectName); }}
+            onKeyDown={(event) => {
+              // Base UI would erase the choice. The dialog closes instead.
+              if (event.key === 'Escape' && !open) event.preventBaseUIHandler();
+              if (event.key !== 'Enter') return;
+              event.preventDefault();
+              if (open || pending) return;
+              event.preventBaseUIHandler();
+              setOpen(true);
+            }}
+          />
+          <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted" />
+        </div>
+        <Combobox.Portal>
+          <Combobox.Positioner sideOffset={4} collisionPadding={8} className="z-50 outline-none">
+            <Combobox.Popup className={listPopup}>
+              <Combobox.Empty className="text-base text-muted not-empty:px-2 not-empty:py-1.5 fine:text-sm">{emptyText}</Combobox.Empty>
+              <Combobox.List aria-label={label}>
+                {(option: Option) => (
+                  <Combobox.Item key={option.value} value={option} className={listItem}>
+                    <span className="size-4 shrink-0"><Combobox.ItemIndicator>{chosenMark}</Combobox.ItemIndicator></span>
+                    <span className="min-w-0 wrap-anywhere">{option.label}</span>
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>
     </div>
   );
 }

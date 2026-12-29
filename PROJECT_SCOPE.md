@@ -23,6 +23,17 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - Count adult and child portions equally for ingredient scaling. Portions from a batch can be assigned to any combination of adults and children.
 - Edit or move one assignment independently of other assignments, including those served from the same batch.
 
+### Search for a recipe
+
+- The **Recipe** field of the meal dialog is also a search field. It opens a list of every recipe of the household, in alphabetical order. Typing keeps the recipes whose name contains each typed word, in any order. Capital letters and accents do not matter.
+- The meal keeps its recipe until a parent chooses another one from the list. Typed text alone is never saved. When a parent leaves the field without a choice, it shows the name of the chosen recipe again, or stays empty if there is none. Emptying the field does not remove the recipe.
+- When no recipe matches, the list says so and the recipe of the meal does not change.
+- Escape closes the list first, and then the dialog. Enter chooses the highlighted recipe, or opens the list. In this field, it never saves the meal.
+- On a touch screen, the dialog opens without selecting the field, so that the on-screen keyboard does not cover the form.
+- A meal from a cooked batch does not offer the search, because the batch sets its recipe. Recipes and meals saved earlier need no change.
+- When a parent chooses another recipe, a planned batch of the previous recipe is replaced by **No batch**.
+- Search by ingredient, tags, and favorites are not included. The recipe library page has no search.
+
 ### Copy an earlier week
 
 - From the planner, a parent can copy the meals of an earlier week to the week on screen. The application first shows the meals that it will copy, and the parent can leave some out. Nothing is saved before the parent confirms.

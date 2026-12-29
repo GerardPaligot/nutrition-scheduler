@@ -106,7 +106,7 @@ The script uses `HOUSEHOLD_TIMEZONE` from `.env` if you set it there. If the val
 
 `interface.spec.ts` covers what all the screens share: phone navigation at 360 px, the theme, keyboard use of the meal dialog, failed requests, and unsaved input, also when another device changes the same data. It fails if a file in `src/screens/` has a form that its `changedElsewhere` list does not have, or if a test in that list no longer exists. `cook.spec.ts` replaces the wake lock of the browser, so it does not prove that a real screen stays on. The other files each cover one area of the product.
 
-The smoke test does not cover HTTPS, secure cookies, your other `.env` values, browsers other than Chromium or Chrome, or an upgrade of existing data. It does not compare screenshots or measure color contrast. Look at any visual change yourself, in both themes, on a wide screen and at 360 px. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_DEVICES_SCREENSHOT`, `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, `SMOKE_COOK_SCREENSHOT`, `SMOKE_COPY_SCREENSHOT`, `SMOKE_HISTORY_SCREENSHOT`, and `SMOKE_SHOPPING_SCREENSHOT` to an absolute file path.
+The smoke test does not cover HTTPS, secure cookies, your other `.env` values, browsers other than Chromium or Chrome, on-screen keyboards, or an upgrade of existing data. After you change the recipe list of the meal dialog, check on a real phone that it stays above the keyboard. The test does not compare screenshots or measure color contrast. Look at any visual change yourself, in both themes, on a wide screen and at 360 px. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_DEVICES_SCREENSHOT`, `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, `SMOKE_COOK_SCREENSHOT`, `SMOKE_COPY_SCREENSHOT`, `SMOKE_HISTORY_SCREENSHOT`, and `SMOKE_SHOPPING_SCREENSHOT` to an absolute file path.
 
 ## Where to add a test
 
@@ -122,6 +122,7 @@ For each new handler, guard, or special case, add a test that fails when you rem
 Base UI controls need the helpers in `frontend/tests/fixtures.ts`:
 
 - `chooseOption` chooses from a select by visible text. Playwright's `selectOption` works only on native selects.
+- `chooseRecipe` searches for a recipe in the meal dialog and chooses it. This field is a text input, so check it with `toHaveValue`.
 - `confirmRemoval` answers a removal question. The page does not use browser dialogs.
 - A number field is a text input, so find it with `getByRole('textbox')`. `getByLabel` also finds its **−** and **+** buttons, because their names contain the label.
 

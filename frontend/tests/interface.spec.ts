@@ -1,6 +1,6 @@
 import { devices, expect, test, type Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
-import { apiSession, chooseOption, confirmRemoval, household, pairDevice, phoneScreen } from './fixtures';
+import { apiSession, chooseRecipe, confirmRemoval, household, pairDevice, phoneScreen } from './fixtures';
 
 async function seed(page: Page, origin: string) {
   const { write, tag } = await apiSession(page, origin);
@@ -85,21 +85,23 @@ test('the keyboard alone plans a meal and focus returns to where it started', as
   await addMeal.focus();
   await page.keyboard.press('Enter');
   const editor = page.getByRole('dialog', { name: 'Add meal' });
-  const recipeSelect = editor.getByRole('combobox', { name: 'Recipe' });
-  await expect(recipeSelect).toBeFocused();
+  const recipeField = editor.getByRole('combobox', { name: 'Recipe' });
+  await expect(recipeField).toBeFocused();
 
   // A message that the user can see and hear reports the missing recipe.
   await editor.getByRole('button', { name: 'Save meal' }).press('Enter');
   await expect(editor.getByRole('alert')).toHaveText('Choose a recipe.');
 
-  await recipeSelect.focus();
+  await recipeField.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('option', { name: recipe.name })).toBeVisible();
   await page.keyboard.type(recipe.name);
-  await expect(page.getByRole('option', { name: recipe.name })).toBeFocused();
+  // Focus stays in the field, which tells a screen reader the option that Enter chooses.
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await expect(recipeField).toHaveAttribute('aria-activedescendant', (await page.getByRole('option', { name: recipe.name }).getAttribute('id'))!);
   await page.keyboard.press('Enter');
-  await expect(recipeSelect).toHaveText(recipe.name);
-  await expect(recipeSelect).toBeFocused();
+  await expect(recipeField).toHaveValue(recipe.name);
+  await expect(recipeField).toBeFocused();
 
   // Tab to the diner, then to the button that saves.
   const diner = editor.getByRole('checkbox', { name: member.name });
@@ -150,7 +152,7 @@ test('the meal dialog stays open until its request ends', async ({ browser, base
   await page.goto('/#planner/2031-03-10');
   await slot(page, 'Monday, Mar 10', 'Dinner').getByRole('button', { name: 'Add meal' }).tap();
   const editor = page.getByRole('dialog');
-  await chooseOption(editor.getByRole('combobox', { name: 'Recipe' }), recipe.name);
+  await chooseRecipe(editor.getByRole('combobox', { name: 'Recipe' }), recipe.name);
   await editor.getByRole('checkbox', { name: member.name }).tap();
 
   let answer = () => {};
@@ -163,9 +165,15 @@ test('the meal dialog stays open until its request ends', async ({ browser, base
   await expect(editor.getByRole('button', { name: 'Cancel' })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(editor).toBeVisible();
+  // The recipe cannot change during the request.
+  const recipeField = editor.getByRole('combobox', { name: 'Recipe' });
+  await recipeField.press('Enter');
+  await recipeField.pressSequentially('x');
+  await expect(recipeField).toHaveValue(recipe.name);
+  await expect(page.getByRole('listbox')).toHaveCount(0);
   answer();
   await expect(editor.getByRole('alert')).toHaveText('The server is unavailable. Try again.');
-  await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveText(recipe.name);
+  await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveValue(recipe.name);
   await expect(editor.getByRole('checkbox', { name: member.name })).toBeChecked();
   await editor.getByRole('button', { name: 'Save meal' }).tap();
   await expect(editor).toBeHidden();

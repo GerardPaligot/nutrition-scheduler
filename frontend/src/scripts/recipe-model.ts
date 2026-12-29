@@ -11,6 +11,11 @@ export interface Recipe extends RecipeSummary { ingredients: IngredientLine[]; s
 
 export type RecipeDraft = Omit<Recipe, 'id' | 'version'> & { version?: number };
 
+/** The recipes in alphabetical order, as choices of a field. */
+export function recipeOptions(recipes: readonly Pick<RecipeSummary, 'id' | 'name'>[]) {
+  return recipes.map(({ id, name }) => ({ value: String(id), label: name })).sort((a, b) => a.label.localeCompare(b.label));
+}
+
 /** Accepts a decimal comma and a missing leading zero. The backend checks the rest. */
 export function decimalText(quantity: string) {
   return quantity.trim().replace(',', '.').replace(/^\./, '0.');
