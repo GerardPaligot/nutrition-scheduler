@@ -131,16 +131,19 @@ test('edit portions, move a meal to next week, and remove only one assignment', 
   await parents.getByRole('button', { name: `Edit ${bolognese}` }).click();
   editor = page.getByRole('dialog', { name: 'Edit meal' });
   const portions = editor.getByRole('textbox', { name: 'Portions' });
-  // More than the adults that other tests add to the household, so that it never equals the number of diners.
-  await portions.fill('60');
+  const selected = editor.getByRole('group', { name: 'Diners' }).getByRole('checkbox', { checked: true });
+  await expect(editor.getByRole('checkbox', { name: adults[0], exact: true })).toBeChecked();
+  // Other tests add adults to the household. A total equal to the number of diners would follow them again.
+  const edited = String(await selected.count() + 10);
+  await portions.fill(edited);
   await editor.getByRole('button', { name: 'Save meal' }).click();
-  await expect(parents).toContainText('60 portions');
+  await expect(parents).toContainText(`${edited} portions`);
 
   await parents.getByRole('button', { name: `Edit ${bolognese}` }).click();
-  await expect(portions).toHaveValue('60');
+  await expect(portions).toHaveValue(edited);
   await editor.getByRole('checkbox', { name: kids[0], exact: true }).check();
-  await expect(portions).toHaveValue('60');
-  const count = await editor.getByRole('group', { name: 'Diners' }).getByRole('checkbox', { checked: true }).count();
+  await expect(portions).toHaveValue(edited);
+  const count = await selected.count();
   await portions.fill(String(count));
   await editor.getByRole('button', { name: 'Save meal' }).click();
   await expect(parents).toContainText(kids[0]);
