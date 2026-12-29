@@ -140,7 +140,7 @@ internal fun quantityFor(value: String, name: String): BigDecimal {
     }
 }
 
-private fun catalogKey(name: String) = Normalizer.normalize(name, Normalizer.Form.NFC).lowercase()
+internal fun catalogKey(name: String) = Normalizer.normalize(name, Normalizer.Form.NFC).lowercase()
 
 /** Finds the section with this name, or saves it. The latest spelling replaces the earlier one, so that a parent can correct it. */
 internal fun sectionId(household: Long, sectionName: String): Long {
@@ -163,7 +163,7 @@ internal fun sectionNames(household: Long): List<String> {
             (StoreSections.householdId eq household) and
                 ((StoreSections.id inSubQuery ingredientSections) or (StoreSections.id inSubQuery itemSections(household)))
         }
-        .orderBy(StoreSections.canonicalName).map { it[StoreSections.name] }
+        .map { it[StoreSections.name] }
 }
 
 private fun recipeScope(household: Long, id: Long) =

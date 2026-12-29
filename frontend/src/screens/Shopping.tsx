@@ -73,8 +73,8 @@ function Results({ list }: { list: ShoppingList }) {
     <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${notes ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
       <Panel title="Items to buy" actions={<Button id={addItemId} onClick={() => editItem()}><Plus aria-hidden="true" />Add item</Button>}>
         {groups.length === 0 && <Empty>No ingredients required for this date range.</Empty>}
-        {groups.map(({ section, entries }) => (
-          <SectionGroup key={section ?? ''} title={section ?? 'No section'}>
+        {groups.map(({ group, entries }) => (
+          <SectionGroup key={group} title={group}>
             {entries.map((entry) => isIngredient(entry)
               ? <IngredientItem key={lineKey(entry)} line={entry} list={list} forms={forms} onEditSection={() => editSection(entry)} />
               : <ExtraItem key={entry.id} item={entry} list={list} onEdit={() => editItem(entry)} />)}

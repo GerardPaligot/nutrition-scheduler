@@ -29,10 +29,14 @@ internal data class AddedItem(
     val id: Long,
     val name: String,
     val amount: Amount?,
+    /** The section that a parent chose for the item, or null. */
     val section: String?,
     val ticked: Boolean,
     val version: Long,
-)
+) {
+    /** The group that shows the item. */
+    val group: String = groupOf(section, name)
+}
 
 // The nullable fields have no default, so that a request cannot clear one by omitting its key.
 @Serializable

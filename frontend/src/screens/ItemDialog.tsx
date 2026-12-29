@@ -80,7 +80,10 @@ function ItemFields({ open, item, list, save, start, onClose }: {
           />
           <Choice label="Unit" options={units} value={form.unit} onChange={(unit) => change({ unit: unit as IngredientUnit })} />
         </div>
-        <SectionInput sections={list.sections} value={form.section} onChange={(section) => change({ section })} />
+        <div className="grid gap-1">
+          <SectionInput sections={list.sections} value={form.section} onChange={(section) => change({ section })} />
+          <p className="text-sm text-muted">Leave it empty to let the application choose.</p>
+        </div>
       </div>
       <div className="grid gap-3 border-t border-line px-5 py-3">
         <Message role="alert">{save.isError && errorMessage(save.error)}</Message>

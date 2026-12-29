@@ -17,7 +17,10 @@ export interface ShoppingLine {
   toBuy: Amount;
   version: number;
   ticked: boolean;
+  /** The section that a parent chose, or null. */
   section: string | null;
+  /** The group that shows the line. */
+  group: string;
 }
 
 /** An item that no recipe contains. */
@@ -25,9 +28,12 @@ export interface AddedItem {
   id: number;
   name: string;
   amount: Amount | null;
+  /** The section that a parent chose, or null. */
   section: string | null;
   ticked: boolean;
   version: number;
+  /** The group that shows the item. */
+  group: string;
 }
 
 export type ListEntry = ShoppingLine | AddedItem;
@@ -35,7 +41,7 @@ export type ListEntry = ShoppingLine | AddedItem;
 export interface ShoppingList extends ShoppingRange {
   ingredients: ShoppingLine[];
   items: AddedItem[];
-  /** The names that the household uses, to suggest in a form. */
+  /** Every group that the list can show, in order. A form also suggests these names. */
   sections: string[];
   batches: { id: number; name: string; cookDate: string; plannedPortions: number; shortage: number }[];
   unbatchedMeals: { date: string; slot: MealSlot; recipeName: string }[];
@@ -52,13 +58,13 @@ export function itemLabel({ name, amount }: AddedItem) {
 
 export const isIngredient = (entry: ListEntry): entry is ShoppingLine => 'ingredientId' in entry;
 
-/** Groups what to buy by store section. Entries without a section come last. */
-export function sectionGroups({ ingredients, items }: Pick<ShoppingList, 'ingredients' | 'items'>) {
-  const groups = new Map<string | null, ListEntry[]>();
-  for (const entry of [...ingredients, ...items]) groups.set(entry.section, [...groups.get(entry.section) ?? [], entry]);
+/** The groups that have something to buy, in the order of `sections`. A saved entry can be in a newer group, which is last until the refresh ends. */
+export function sectionGroups({ ingredients, items, sections }: Pick<ShoppingList, 'ingredients' | 'items' | 'sections'>) {
+  const groups = new Map<string, ListEntry[]>(sections.map((name) => [name, []]));
+  for (const entry of [...ingredients, ...items]) groups.set(entry.group, [...groups.get(entry.group) ?? [], entry]);
   return [...groups]
-    .map(([section, entries]) => ({ section, entries: entries.sort((a, b) => a.name.localeCompare(b.name)) }))
-    .sort((a, b) => a.section === null ? 1 : b.section === null ? -1 : a.section.localeCompare(b.section));
+    .filter(([, entries]) => entries.length > 0)
+    .map(([group, entries]) => ({ group, entries: entries.sort((a, b) => a.name.localeCompare(b.name)) }));
 }
 
 const sameEntry = (a: ListEntry, b: ListEntry) => isIngredient(a)
