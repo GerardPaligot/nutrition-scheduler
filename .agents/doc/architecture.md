@@ -111,7 +111,7 @@ The tables are defined by the [migrations](../../backend/src/main/resources/db/m
 
 The required quantities and the quantities to buy are not stored. The backend calculates them for each request. An entry whose ingredient is no longer required stays stored but does not appear.
 
-`shopping_list_ticks` stores the exact quantity to buy at the moment of the tick, not a yes or no. An ingredient is ticked while its current quantity to buy is at most that quantity. The backend compares them for each request, so the code that changes meals, batches, and recipes does not need to know about ticks. If the plan grows and then shrinks again, the tick therefore returns. A change of the quantity at home that keeps the tick replaces the stored quantity with the new quantity to buy, because what was bought can now count as at home. An added item has no calculated quantity, so its tick is a plain column.
+`shopping_list_ticks` stores the rounded quantity to buy at the moment of the tick, not a yes or no. Rows from before the rounding can hold an exact fraction, so `IngredientTotal.line` rounds the stored quantity up when it reads it. An ingredient is ticked while its current quantity to buy is at most that quantity. The backend compares them for each request, so the code that changes meals, batches, and recipes does not need to know about ticks. If the plan grows and then shrinks again, the tick therefore returns. A change of the quantity at home that keeps the tick replaces the stored quantity with the new quantity to buy, because what was bought can now count as at home. An added item has no calculated quantity, so its tick is a plain column.
 
 ## Cooking batch lifecycle
 
@@ -184,5 +184,6 @@ Never convert an ingredient quantity to a floating-point number.
 - The API sends and receives quantities as decimal strings. [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) parses them to `BigDecimal`, and [`V4__recipes.sql`](../../backend/src/main/resources/db/migration/V4__recipes.sql) stores them as `DECIMAL(15,6)`.
 - `ExactQuantity` in [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) scales, adds, and subtracts quantities as fractions of integers.
 - `shopping_list_at_home` stores the numerator and the denominator of each quantity at home, in grams, milliliters, or counts. **Have enough** can credit a quantity that has no exact decimal form.
-- Only `ExactQuantity.display` rounds. It rounds up to three decimal places. The shopping list first adds all batches.
+- Only two functions round, and both round up. `ExactQuantity.display` rounds to three decimal places. `ExactQuantity.roundedUp` rounds to a whole gram, milliliter, or count.
+- Only quantities to buy and ticks use `roundedUp`. `IngredientTotal.toBuy` calls it once, after the list adds all batches and subtracts the exact quantity at home.
 - [`recipe-model.ts`](../../frontend/src/scripts/recipe-model.ts) keeps quantities as strings and adds the unit label.

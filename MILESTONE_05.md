@@ -15,10 +15,10 @@ An entry for each household and ingredient, without a date range, was the altern
 
 ## How quantities are calculated
 
-- The quantity to buy is `max(required − at home, 0)`. The backend subtracts the exact quantities and rounds only the result, with the display rule of milestone 4.
+- The quantity to buy is `max(required − at home, 0)`. The backend subtracts the exact quantities and rounds only the result, with the [rounding rule of the project scope](PROJECT_SCOPE.md#shopping-list).
 - A parent can enter a quantity at home in any unit of the same measurement family. The entry is shown in the unit that the parent chose.
 - **Have enough** saves the exact required quantity as the quantity at home. A third of an onion is stored as one third, not as 0.334, so later demand is calculated correctly. For this reason, the database stores the numerator and the denominator of each quantity, in grams, milliliters, or counts.
-- An entry is shown with all its decimals when it has at most six. Other quantities follow the display rule. Saving a form that the parent did not edit sends nothing, so a rounded quantity on screen never replaces the exact entry.
+- An entry is shown with all its decimals when it has at most six. Other quantities at home follow the display rule of milestone 4. Saving a form that the parent did not edit sends nothing, so a rounded quantity on screen never replaces the exact entry.
 - Zero is a valid quantity at home. Negative quantities, text, and more than six decimal places are rejected.
 
 ## How two devices share a list
