@@ -4,6 +4,8 @@ export const household = process.env.SMOKE_HOUSEHOLD ?? 'Smoke household';
 const origin = process.env.SMOKE_ORIGIN ?? 'http://localhost:8080';
 const managerToken = process.env.SMOKE_MANAGER_TOKEN ?? '';
 
+export const phoneScreen = { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true };
+
 /** Creates a key with the managing device that smoke.sh paired. */
 export async function pairingKey() {
   const manager = await request.newContext({

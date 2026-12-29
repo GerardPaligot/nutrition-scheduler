@@ -34,10 +34,7 @@ async function addServing(
   const editor = page.getByRole('dialog');
   await chooseOption(editor.getByRole('combobox', { name: 'Recipe' }), name);
   await editor.getByRole('checkbox', { name: diner, exact: true }).check();
-  if (count !== '1') {
-    await editor.getByRole('checkbox', { name: 'Set portions manually' }).check();
-    await editor.getByRole('textbox', { name: 'Portions' }).fill(count);
-  }
+  if (count !== '1') await editor.getByRole('textbox', { name: 'Portions' }).fill(count);
   if (batch) await chooseOption(editor.getByRole('combobox', { name: 'Cooking batch' }), batch);
   return editor;
 }

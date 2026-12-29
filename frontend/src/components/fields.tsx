@@ -56,21 +56,22 @@ const step = 'flex w-11 shrink-0 cursor-pointer items-center justify-center text
  * A whole number of portions. The form checks the range, so that the field never replaces what the user typed.
  * The locale reads a comma as a decimal mark. With `en`, Base UI drops the comma and turns 2,5 into 25.
  */
-export function PortionsInput({ label, value, onChange, readOnly = false }:
-  { label: string; value: number | null; onChange(value: number | null): void; readOnly?: boolean }) {
+export function PortionsInput({ label, value, onChange }:
+  { label: string; value: number | null; onChange(value: number | null): void }) {
   const id = useId();
-  const locked = useContext(Pending) || readOnly;
+  const pending = useContext(Pending);
+  const name = label.charAt(0).toLowerCase() + label.slice(1);
   return (
     <NumberField.Root
-      id={id} value={value} onValueChange={(next) => onChange(next)} readOnly={locked}
+      id={id} value={value} onValueChange={(next) => onChange(next)} readOnly={pending}
       min={1} max={maximumPortions} step={1} allowOutOfRange required locale="fr" format={{ useGrouping: false }}
       className="grid min-w-0 content-start gap-1.5"
     >
       <label htmlFor={id} className="field-label">{label}</label>
       <NumberField.Group className="flex max-w-56 overflow-hidden rounded-md border border-control bg-panel focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-(--focus)">
-        {!readOnly && <NumberField.Decrement className={`${step} border-r border-line`}><Minus aria-hidden="true" /></NumberField.Decrement>}
+        <NumberField.Decrement aria-label={`Decrease ${name}`} className={`${step} border-r border-line`}><Minus aria-hidden="true" /></NumberField.Decrement>
         <NumberField.Input className="min-h-11 w-full min-w-0 bg-transparent px-3 text-base tabular-nums outline-none read-only:text-muted fine:min-h-[calc(2.25rem-2px)] fine:text-sm" />
-        {!readOnly && <NumberField.Increment className={`${step} border-l border-line`}><Plus aria-hidden="true" /></NumberField.Increment>}
+        <NumberField.Increment aria-label={`Increase ${name}`} className={`${step} border-l border-line`}><Plus aria-hidden="true" /></NumberField.Increment>
       </NumberField.Group>
     </NumberField.Root>
   );

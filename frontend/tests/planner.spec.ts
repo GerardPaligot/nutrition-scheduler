@@ -1,5 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test';
-import { chooseOption, confirmRemoval, household, pairDevice } from './fixtures';
+import { chooseOption, confirmRemoval, household, pairDevice, phoneScreen } from './fixtures';
 
 test('show an empty week and navigate across New Year on desktop and mobile', async ({ browser, baseURL }) => {
   for (const device of [{}, devices['Pixel 7']]) {
@@ -90,7 +90,6 @@ test('plan shared, separate and solo meals with automatic and manual portions', 
   await expect(parents).not.toContainText(kids[0]);
 
   editor = await enterMeal(page, wednesday, 'Dinner', pasta, 'Kids');
-  await editor.getByRole('checkbox', { name: 'Set portions manually' }).check();
   await editor.getByRole('textbox', { name: 'Portions' }).fill('6');
   await editor.getByRole('button', { name: 'Save meal' }).click();
   const children = slot(page, wednesday, 'Dinner').getByRole('listitem').filter({ hasText: pasta });
@@ -132,19 +131,17 @@ test('edit portions, move a meal to next week, and remove only one assignment', 
   await parents.getByRole('button', { name: `Edit ${bolognese}` }).click();
   editor = page.getByRole('dialog', { name: 'Edit meal' });
   const portions = editor.getByRole('textbox', { name: 'Portions' });
-  const custom = editor.getByRole('checkbox', { name: 'Set portions manually' });
-  await custom.check();
-  await portions.fill('6');
+  // More than the adults that other tests add to the household, so that it never equals the number of diners.
+  await portions.fill('60');
   await editor.getByRole('button', { name: 'Save meal' }).click();
-  await expect(parents).toContainText('6 portions');
+  await expect(parents).toContainText('60 portions');
 
   await parents.getByRole('button', { name: `Edit ${bolognese}` }).click();
-  await expect(custom).toBeChecked();
-  await expect(portions).toHaveValue('6');
-  await custom.uncheck();
+  await expect(portions).toHaveValue('60');
   await editor.getByRole('checkbox', { name: kids[0], exact: true }).check();
+  await expect(portions).toHaveValue('60');
   const count = await editor.getByRole('group', { name: 'Diners' }).getByRole('checkbox', { checked: true }).count();
-  await expect(portions).toHaveValue(String(count));
+  await portions.fill(String(count));
   await editor.getByRole('button', { name: 'Save meal' }).click();
   await expect(parents).toContainText(kids[0]);
   await expect(parents).toContainText(`${count} portions`);
@@ -186,6 +183,68 @@ test('edit portions, move a meal to next week, and remove only one assignment', 
   await expect(parents).toContainText(kids[0]);
 });
 
+test('change the portions with one tap, and follow the diners until then', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL, ...phoneScreen });
+  await pairDevice(page);
+  const { adults, kids, bolognese } = await seedPlanner(page, baseURL!);
+  await page.goto('/#planner/2030-03-04');
+  const monday = 'Monday, Mar 4';
+  const editor = await enterMeal(page, monday, 'Dinner', bolognese);
+  const portions = editor.getByRole('textbox', { name: 'Portions' });
+  const decrease = editor.getByRole('button', { name: 'Decrease portions', exact: true });
+  const increase = editor.getByRole('button', { name: 'Increase portions', exact: true });
+  const diner = (name: string) => editor.getByRole('checkbox', { name, exact: true });
+  const save = editor.getByRole('button', { name: 'Save meal' });
+  const meal = slot(page, monday, 'Dinner').getByRole('listitem').filter({ hasText: bolognese });
+  for (const button of [decrease, increase]) {
+    const box = (await button.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+
+  await expect(portions).toHaveValue('');
+  await diner(adults[0]).check();
+  await expect(portions).toHaveValue('1');
+  await diner(kids[0]).check();
+  await expect(portions).toHaveValue('2');
+  await decrease.tap();
+  await expect(portions).toHaveValue('1');
+  await expect(decrease).toBeDisabled();
+  // Back at the number of diners, the total follows them again.
+  await increase.tap();
+  await expect(portions).toHaveValue('2');
+  await diner(kids[1]).check();
+  await expect(portions).toHaveValue('3');
+  await increase.tap();
+  await expect(portions).toHaveValue('4');
+  await diner(kids[1]).uncheck();
+  await expect(portions).toHaveValue('4');
+
+  for (const invalid of ['', '2.5']) {
+    await portions.fill(invalid);
+    await save.click();
+    await expect(editor.getByRole('alert')).toHaveText('Enter a positive whole number of portions.');
+  }
+  await portions.fill('4');
+  await save.click();
+  await expect(meal).toContainText('4 portions');
+
+  const reopen = () => meal.getByRole('button', { name: `Edit ${bolognese}` }).click();
+  await reopen();
+  await expect(portions).toHaveValue('4');
+  await diner(kids[1]).check();
+  await expect(portions).toHaveValue('4');
+  await decrease.tap();
+  await save.click();
+  await expect(meal).toContainText('3 portions');
+
+  await reopen();
+  await expect(portions).toHaveValue('3');
+  await diner(kids[1]).uncheck();
+  await expect(portions).toHaveValue('2');
+  await page.close();
+});
+
 const sharedWeek = '2030-01-28';
 const sharedDay = 'Monday, Jan 28';
 
@@ -210,7 +269,6 @@ test('two devices share the same week and a stale editor cannot overwrite a newe
   const edit = (page: Page) => meal(page).getByRole('button', { name: `Edit ${bolognese}` }).click();
   const setPortions = async (page: Page, count: string) => {
     const dialog = page.getByRole('dialog', { name: 'Edit meal' });
-    await dialog.getByRole('checkbox', { name: 'Set portions manually' }).check();
     await dialog.getByRole('textbox', { name: 'Portions' }).fill(count);
     return dialog;
   };
