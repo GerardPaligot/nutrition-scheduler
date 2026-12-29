@@ -16,6 +16,12 @@ export interface PairingKey {
   expiresAt: number;
 }
 
+export type Weekday = 'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDAY' | 'SATURDAY' | 'SUNDAY';
+
+export interface HouseholdSettings {
+  weekStartsOn: Weekday;
+}
+
 export type MemberRole = 'ADULT' | 'CHILD';
 
 export interface HouseholdMember {

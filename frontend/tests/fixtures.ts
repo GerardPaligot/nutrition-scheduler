@@ -51,6 +51,11 @@ export async function managerPage(browser: Browser) {
   return context.newPage();
 }
 
+/** The page refreshes when the user returns to it. */
+export async function returnToPage(page: Page) {
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+}
+
 /** Chooses an option of a Base UI select by its visible text. The list opens outside the select and outside its dialog. */
 export async function chooseOption(select: Locator, option: string | RegExp) {
   await select.click();

@@ -1,6 +1,6 @@
 import { devices, expect, test, type Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
-import { apiSession, chooseRecipe, confirmRemoval, household, pairDevice, phoneScreen } from './fixtures';
+import { apiSession, chooseRecipe, confirmRemoval, household, pairDevice, phoneScreen, returnToPage } from './fixtures';
 
 async function seed(page: Page, origin: string) {
   const { write, tag } = await apiSession(page, origin);
@@ -13,11 +13,6 @@ async function seed(page: Page, origin: string) {
 
 function slot(page: Page, day: string, meal: 'Lunch' | 'Dinner') {
   return page.getByRole('region', { name: day, exact: true }).getByRole('region', { name: meal, exact: true });
-}
-
-/** The page refreshes when the user returns to it. */
-async function returnToPage(page: Page) {
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
 }
 
 test('a phone reaches the five screens from the bottom bar without horizontal scrolling', async ({ browser, baseURL }) => {
@@ -351,7 +346,10 @@ const changedElsewhere: Record<string, (string | null)[]> = {
     'interface.spec.ts: an unsaved cooked yield survives when another device changes the batch',
   ],
   'CopyWeekDialog.tsx': ['copy-week.spec.ts: a meal that another device changed stops the copy until the meals are loaded again'],
-  'Household.tsx': ['interface.spec.ts: unsaved member input survives when another device changes the member'],
+  'Household.tsx': [
+    'interface.spec.ts: unsaved member input survives when another device changes the member',
+    'week-start.spec.ts: an unsaved start of the week survives when another device changes the setting',
+  ],
   'ItemDialog.tsx': ['shopping.spec.ts: an added item is edited, ticked, and removed, and the plan does not change it'],
   'MealDialog.tsx': ['planner.spec.ts: two devices share the same week and a stale editor cannot overwrite a newer meal'],
   'Pairing.tsx': [null],

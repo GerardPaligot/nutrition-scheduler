@@ -5,12 +5,12 @@ import { ConfirmButton } from '../components/ConfirmButton';
 import { CheckInput, DateInput, Form, PortionsInput } from '../components/fields';
 import { Loaded } from '../components/Loaded';
 import { Button, Empty, LinkButton, Message, Status } from '../components/ui';
-import { WeekHeading } from '../components/WeekHeading';
+import { useWeekStart, WeekHeading } from '../components/WeekHeading';
 import { queries, useSave } from '../data';
 import { navigate, redirect } from '../route';
 import { errorMessage, isOutdated } from '../scripts/api';
 import { batchWarning, cookingRoute, isFinished, markCookedRoute, portionLabel, type Batch, type CookingWeek } from '../scripts/batch-model';
-import { dayLabel, mondayOf, portionsProblem, validPortions, weekRoute } from '../scripts/planner-model';
+import { dayLabel, portionsProblem, validPortions, weekDates, weekRoute } from '../scripts/planner-model';
 import { formatQuantity } from '../scripts/recipe-model';
 
 const headingId = 'cooking-heading';
@@ -20,19 +20,19 @@ interface CookedForm { cookDate: string; cookedYield: number | null }
 
 /**
  * Unsaved input of a batch. The batch stays as it was when the input started, even if another device changes, cooks, or
- * moves it, so that saving still reports the conflict. `week` is the week that shows the input.
+ * moves it, so that saving still reports the conflict. The week that contains the cook date of this batch shows the input.
  */
-interface BatchEdit { week: string; batch: Batch; plan?: PlanForm; cooked?: CookedForm }
+interface BatchEdit { batch: Batch; plan?: PlanForm; cooked?: CookedForm }
 type ChangeEdit = (batch: Batch, update: (edit: BatchEdit) => BatchEdit | undefined) => void;
 
 export function Cooking({ week: date, batch: selected, markCooked = false }: { week?: string; batch?: string; markCooked?: boolean }) {
   const week = useQuery(queries.cooking(date));
   // Kept above the week, because saving one form of a batch can move the batch, and the input of its other form, to another week.
   const [edits, setEdits] = useState<Record<number, BatchEdit>>({});
-  const start = week.data?.weekStart ?? (date && mondayOf(date));
+  const start = useWeekStart(date, week.data?.weekStart);
 
-  const changeEdit = (shown: string): ChangeEdit => (batch, update) => setEdits(({ [batch.id]: current, ...others }) => {
-    const next = update(current ?? { week: shown, batch });
+  const changeEdit: ChangeEdit = (batch, update) => setEdits(({ [batch.id]: current, ...others }) => {
+    const next = update(current ?? { batch });
     return next ? { ...others, [batch.id]: next } : others;
   });
 
@@ -40,7 +40,7 @@ export function Cooking({ week: date, batch: selected, markCooked = false }: { w
     <section aria-labelledby={headingId} className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <WeekHeading id={headingId} title="Cooking schedule" navigation="Cooking week navigation" start={start} route={cookingRoute} home="cooking" />
       <Loaded query={week}>{(data) => (
-        <BatchList week={data} edits={edits} changeEdit={changeEdit(data.weekStart)} selected={selected} markCooked={markCooked} settled={!week.isFetching && !week.isError} />
+        <BatchList week={data} edits={edits} changeEdit={changeEdit} selected={selected} markCooked={markCooked} settled={!week.isFetching && !week.isError} />
       )}</Loaded>
     </section>
   );
@@ -48,11 +48,12 @@ export function Cooking({ week: date, batch: selected, markCooked = false }: { w
 
 function BatchList({ week, edits, changeEdit, selected, markCooked, settled }:
   { week: CookingWeek; edits: Record<number, BatchEdit>; changeEdit: ChangeEdit; selected?: string; markCooked: boolean; settled: boolean }) {
+  const dates = weekDates(week.weekStart);
   const present = new Set(week.batches.map((batch) => batch.id));
   const batches = [
     ...week.batches.filter((batch) => edits[batch.id] || String(batch.id) === selected || !isFinished(batch, week.today))
       .map((batch) => edits[batch.id]?.batch ?? batch),
-    ...Object.values(edits).filter((edit) => edit.week === week.weekStart && !present.has(edit.batch.id)).map((edit) => edit.batch),
+    ...Object.values(edits).filter((edit) => dates.includes(edit.batch.cookDate) && !present.has(edit.batch.id)).map((edit) => edit.batch),
   ];
   const elsewhere = selected !== undefined && settled && !batches.some((batch) => String(batch.id) === selected);
   return (
@@ -134,13 +135,12 @@ function BatchCard({ batch, edit, changeEdit, selected, markCooked, week, today 
 
   /** Shows the saved batch. The other form of the card keeps its input, on top of the version that was just saved. */
   function finish(saved: Batch, form: 'plan' | 'cooked') {
-    const savedWeek = mondayOf(saved.cookDate) ?? week;
     changeEdit((current) => {
-      const rest = { ...current, week: savedWeek, batch: saved, [form]: undefined };
+      const rest = { ...current, batch: saved, [form]: undefined };
       return saved.snapshot === null && (rest.plan || rest.cooked) ? rest : undefined;
     });
     // The week on screen is already up to date.
-    if (savedWeek !== week) navigate(cookingRoute(saved.cookDate, saved.id));
+    if (!weekDates(week).includes(saved.cookDate)) navigate(cookingRoute(saved.cookDate, saved.id));
     else if (!selected && isFinished(saved, today)) document.getElementById(headingId)?.focus();
   }
 

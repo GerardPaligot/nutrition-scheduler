@@ -8,7 +8,7 @@ export APP_ORIGIN="http://127.0.0.1:$APP_PORT"
 export SMOKE_ORIGIN="$APP_ORIGIN"
 export DATABASE_PASSWORD="$(openssl rand -hex 24)"
 export SMOKE_HOUSEHOLD="Smoke household"
-unset SMOKE_RESTART_CHECK
+unset SMOKE_RESTART_CHECK SMOKE_WEEK_START_CHECK
 
 project="nutrition-smoke-$(openssl rand -hex 8)"
 export SMOKE_PLANNER_RUN="$project"
@@ -67,3 +67,4 @@ if [[ -z "$old_address" || -z "$new_address" || "$old_address" == "$new_address"
 fi
 wait_for_app
 SMOKE_RESTART_CHECK=1 npm --prefix frontend run smoke -- --reporter=line -g 'survives a restart'
+SMOKE_WEEK_START_CHECK=1 npm --prefix frontend run smoke -- --reporter=line week-start.spec.ts

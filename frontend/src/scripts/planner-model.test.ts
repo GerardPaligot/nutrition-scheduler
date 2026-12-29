@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
-  addDays, automaticBatch, automaticPortions, chosenRecipe, cookingWeeks, dayLabel, editedPortions, groupDinerIds, mealProblem, mondayOf, shownPortions,
-  toMealRequest, weekDates, type MealAssignment, type MealForm,
+  addDays, automaticBatch, automaticPortions, chosenRecipe, cookingWeeks, dayLabel, editedPortions, groupDinerIds, mealProblem, shownPortions,
+  toMealRequest, weekDates, weekStartOf, type MealAssignment, type MealForm,
 } from './planner-model';
 
 test('the seven calendar dates cross a year boundary without skipping Sunday', () => {
@@ -25,11 +25,19 @@ test('group shortcuts select individual diners', () => {
   expect(groupDinerIds('everyone', [...members])).toEqual([1, 2, 3, 4]);
 });
 
-test('any day finds the Monday of its week, and text that is not a date finds none', () => {
-  expect(mondayOf('2027-01-03')).toBe('2026-12-28');
-  expect(mondayOf('2026-12-28')).toBe('2026-12-28');
-  expect(mondayOf('2026-02-30')).toBeUndefined();
-  expect(mondayOf('soon')).toBeUndefined();
+test('any date finds the start of its week for all seven first days, across a year boundary', () => {
+  for (const start of weekDates('2026-12-28')) {
+    // Any other week of the household gives the same weekday, earlier or later.
+    for (const known of [start, addDays(start, -70), addDays(start, 364)]) {
+      for (const date of weekDates(start)) expect(weekStartOf(date, known)).toBe(start);
+      expect(weekStartOf(addDays(start, -1), known)).toBe(addDays(start, -7));
+      expect(weekStartOf(addDays(start, 7), known)).toBe(addDays(start, 7));
+    }
+  }
+});
+
+test('text that is not a date is in no week', () => {
+  for (const text of ['2026-02-30', '2026-2-03', 'soon', '']) expect(weekStartOf(text, '2026-12-28')).toBeUndefined();
 });
 
 test('meals need the weeks in which their batches are cooked, each one once', () => {
@@ -38,9 +46,11 @@ test('meals need the weeks in which their batches are cooked, each one once', ()
     recipeName: 'Soup', diners: [], portionOverride: null, portions: 1, version: 1,
   };
   const single = { ...meal, recipeId: 4, batchId: null, cookDate: null };
-  expect(cookingWeeks([meal, { ...meal, batchId: 6, cookDate: '2030-01-07' }, { ...meal, batchId: 7, cookDate: '2030-01-14' }, single]))
-    .toEqual(['2030-01-07', '2030-01-14']);
-  expect(cookingWeeks([single])).toEqual([]);
+  const meals = [meal, { ...meal, batchId: 6, cookDate: '2030-01-07' }, { ...meal, batchId: 7, cookDate: '2030-01-14' }, single];
+  expect(cookingWeeks({ weekStart: '2030-01-14', meals })).toEqual(['2030-01-07', '2030-01-14']);
+  // With a Sunday start, Sunday 13 January is in the week of the 14th.
+  expect(cookingWeeks({ weekStart: '2030-01-13', meals })).toEqual(['2030-01-13', '2030-01-06']);
+  expect(cookingWeeks({ weekStart: '2030-01-14', meals: [single] })).toEqual([]);
 });
 
 const form: MealForm = {
