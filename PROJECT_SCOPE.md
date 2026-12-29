@@ -23,6 +23,18 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - Count adult and child portions equally for ingredient scaling. Portions from a batch can be assigned to any combination of adults and children.
 - Edit or move one assignment independently of other assignments, including those served from the same batch.
 
+### First day of the week
+
+- On the **Household** page, a parent chooses the day on which the week starts, with **Week starts on**. Any of the seven days is possible. The setting belongs to the household, so it applies to every paired device, and any of them can change it.
+- The week starts on Monday until a parent chooses another day. This applies to new households and to households from before this setting.
+- The planner, the cooking schedule, the previous and next week buttons, [the copy of an earlier week](#copy-an-earlier-week), and the default dates of the shopping list all use this week. With a Sunday start, the current week on Sunday 3 January 2027 is 3 to 9 January. A link to a date opens the week that contains the date.
+- Today still follows the household time zone.
+- Another first day never changes, moves, or deletes a meal, a batch, or a saved shopping list.
+- A [shopping list](#shopping-list) belongs to its exact dates. After a change, the default list therefore covers other dates and is a different list, without the ticks, added items, and amounts at home of the earlier one. The setting says so. To open the earlier list, a parent chooses its dates.
+- If another device changed the setting after a parent started to edit it, the save is refused and keeps the choice of the parent. The parent can then reload the setting.
+- The other device uses the new week when it returns to the page or refreshes. An open meal form and an open copy dialog stay open. Unsaved input of a batch stays too, and shows in the week that now contains its cook date. If the default shopping list changes to other dates, unsaved input in the earlier list is dropped, as when a new week starts.
+- A different setting for each device, weeks of another length, and a separate shopping day are not included.
+
 ### Search for a recipe
 
 - The **Recipe** field of the meal dialog is also a search field. It opens a list of every recipe of the household, in alphabetical order. Typing keeps the recipes whose name contains each typed word, in any order. Capital letters and accents do not matter.

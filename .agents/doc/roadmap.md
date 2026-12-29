@@ -27,6 +27,7 @@ The steps follow the [implementation sequence](../../PROJECT_SCOPE.md#implementa
 - **Automatic cleanup of the cooking schedule** ([issue 35](https://github.com/GerardPaligot/nutrition-scheduler/issues/35)) deletes planned batches that have no meal and no fixed size, and hides finished cooked batches. The [cooking batch rules](../../PROJECT_SCOPE.md#cooking-batches) define it.
 - **Automatic batch selection in the meal dialog** ([issue 38](https://github.com/GerardPaligot/nutrition-scheduler/issues/38)) uses a batch that already exists for the chosen recipe, so that leftovers are eaten. The [cooking batch rules](../../PROJECT_SCOPE.md#cooking-batches) define it.
 - **Shopping list grouped by type of food** ([issue 45](https://github.com/GerardPaligot/nutrition-scheduler/issues/45)) recognizes the type of an ingredient or an added item from its name. The [rules for shopping in the store](../../PROJECT_SCOPE.md#shopping-in-the-store) define it.
+- **First day of the week** ([issue 44](https://github.com/GerardPaligot/nutrition-scheduler/issues/44)) lets the household choose the day on which its week starts. The [rules for the first day of the week](../../PROJECT_SCOPE.md#first-day-of-the-week) define it.
 
 ## Next product step
 

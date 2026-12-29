@@ -30,7 +30,7 @@ The Vite development server replaces nginx when you run `npm run dev`. It proxie
 | `DATABASE_USER` | Required | Database user. |
 | `DATABASE_PASSWORD` | Required | Database password. |
 | `APP_ORIGIN` | Required | Exact browser origin that may write. An `https` origin also makes the device cookie `Secure`. Pairing links use it too. |
-| `HOUSEHOLD_TIMEZONE` | `Europe/Paris` | Timezone that determines today's date and the current week. |
+| `HOUSEHOLD_TIMEZONE` | `Europe/Paris` | Timezone that determines today's date. The current week is the week of the household that contains it. |
 | `BACKEND_HOST` | `0.0.0.0` | Address the server binds to. |
 | `PORT` | `8081` | Port the server listens on. |
 
@@ -45,8 +45,9 @@ The backend is one Kotlin package, with one file per feature. A feature file hol
 | [`Main.kt`](../../backend/src/main/kotlin/nutrition/Main.kt) | Startup, configuration, JSON and error handling, `/api/health`, and registration of the feature routes. |
 | [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt) | Households, paired devices, pairing keys, `provision`, and `manager-key`. It serves `/api/session`, `/api/pair`, and `/api/devices`, and defines helpers that the other files share: `requireHousehold`, `Database.query`, and `ApiError`. |
 | [`Members.kt`](../../backend/src/main/kotlin/nutrition/Members.kt) | Household members under `/api/members`. It also defines the shared helpers `requiredName`, `resourceId`, and `missing`. |
+| [`HouseholdSettings.kt`](../../backend/src/main/kotlin/nutrition/HouseholdSettings.kt) | `/api/household/settings`: the day on which the week of the household starts. |
 | [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) | Recipes and the ingredient catalog under `/api/recipes` and `/api/ingredients`, with the store section of each ingredient. It also builds the recipe snapshot of a cooked batch and loads recipes for the shopping list and the cooking guide. |
-| [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt) | Weekly meals, diners, and links from meals to batches under `/api/planner`. `PlannerCalendar` determines today's date and the start of a week. |
+| [`Planner.kt`](../../backend/src/main/kotlin/nutrition/Planner.kt) | Weekly meals, diners, and links from meals to batches under `/api/planner`. `PlannerCalendar` determines today's date, and the start of a week from the first day that the household chose. |
 | [`WeekCopy.kt`](../../backend/src/main/kotlin/nutrition/WeekCopy.kt) | `/api/planner/copy`: the preview of an earlier week's meals, and their copy to another week. It also defines `currentRecipes`, which finds the recipe of each batch. |
 | [`RecipeHistory.kt`](../../backend/src/main/kotlin/nutrition/RecipeHistory.kt) | `/api/planner/recipes`: every recipe with the date it was last eaten and its nearest later meal. It is read only. |
 | [`Batches.kt`](../../backend/src/main/kotlin/nutrition/Batches.kt) | Cooking batches under `/api/batches`: portion totals, the source recipe of a cooked batch, the cooking guide, planned edits, row locks, and the change to cooked. |
@@ -87,12 +88,17 @@ Each kind of state has one owner:
 - **Form input.** A draft in the component that shows the form.
 - **Cooking progress.** `CookBatch` holds it and stores it on the device with `storage.ts`, one entry for each batch. [`cooking-model.ts`](../../frontend/src/scripts/cooking-model.ts) reads and writes the entry. It holds positions and the versions of the batch and the recipe, but no names, text, or portions, because the entry remains after the device is unpaired.
 
+Only the backend calculates weeks from the household setting. `requireHousehold` returns the setting as `weekStartsOn`, and each route passes it to `PlannerCalendar`. The pages show the `weekStart` of the answer, and only the **Household** page reads the setting.
+
+- The keys of the planner and cooking queries hold the date of the address, never a calculated start. When another device changes the setting, a refresh therefore updates the week under the same key, and open forms stay open.
+- Before the server answers for another date, `weekStartOf` in [`planner-model.ts`](../../frontend/src/scripts/planner-model.ts) calculates its week from any week that the server returned. The weekday of that start is the first day of the household. Never write a weekday in the frontend code.
+
 ### Rules for a screen
 
 - **Read** with a query from `data.ts`, and show it with [`Loaded`](../../frontend/src/components/Loaded.tsx). It handles the loading state, the failed state with **Try again**, and a failed refresh that keeps the visible data.
 - **Write** with `useSave`. After each successful write it refreshes the queries on screen that `affected` lists for that kind of change. Pass `onSaved` to put the answer in the query data before that refresh, as `useEntrySave` in `Shopping.tsx` does for ticks and quantities at home. Add a query there when a screen shows data that its own writes can change. Queries also refresh when their screen opens and when the user returns to the page. There is no polling.
 - **Edit** saved data with `useDraft`. An untouched form follows the server. The first edit copies the server value, with its `version` or its `previous` values. A refresh therefore cannot erase typing, and a later save still gets a 409 when another device saved first.
-- **Cooking cards** go one step further. `Cooking` in [`Cooking.tsx`](../../frontend/src/screens/Cooking.tsx) keeps the whole batch as it was at the first edit, because another device can move or cook that batch in the meantime. It keeps this input above the week, so that it follows a batch whose cook date moves to another week.
+- **Cooking cards** go one step further. `Cooking` in [`Cooking.tsx`](../../frontend/src/screens/Cooking.tsx) keeps the whole batch as it was at the first edit, because another device can move or cook that batch in the meantime. It keeps this input above the week, so that it follows a batch whose cook date moves to another week. The week that contains the cook date shows the input, also after another first day of the week.
 - **Validate** in `Form` from [`fields.tsx`](../../frontend/src/components/fields.tsx). Base UI keeps the value of a select, a search field, or a number field in a hidden input, where a browser message is easy to miss. Report those problems with `check`.
 - **Ingredient quantities** use a text input, never `PortionsInput`. That field converts its value to a number.
 
@@ -100,7 +106,7 @@ Each kind of state has one owner:
 
 The tables are defined by the [migrations](../../backend/src/main/resources/db/migration/).
 
-- A **household** has devices, pairing keys, members, ingredients, store sections, recipes, meal assignments, cooking batches, and shopping lists. A device opens the planner. A member eats meals. The two are not linked.
+- A **household** has devices, pairing keys, members, ingredients, store sections, recipes, meal assignments, cooking batches, and shopping lists. It also has the day on which its week starts, in `week_starts_on`. A device opens the planner. A member eats meals. The two are not linked.
 - A **device** is a browser that used a pairing key. The database stores a hash of its token, and its CSRF token. It stays paired until a managing device removes it, or until its cookie is 400 days old. Each page load renews the cookie.
 - A **pairing key** works once, for ten minutes. The database stores only its hash. A key from `provision` or `manager-key` pairs a managing device, which can pair and remove others. A key from the **Household** screen pairs a device that cannot.
 - A **recipe** has ordered ingredient lines and ordered steps. Each line refers to an ingredient in the household catalog. The catalog identifies an ingredient by its lowercase, Unicode-normalized name.
@@ -175,7 +181,7 @@ Recipes, meals, batches, quantities at home, and added items have a `version` co
 
 Deleting a meal, a batch, or an added item also requires its version, as a query parameter. Every write to a meal in an existing batch increments the version of that batch, through `lockBatches` and `bumpBatchVersions`. This includes a change to the diners or portions that keeps the same batch. A move between batches increments both versions. A batch form that was open before the meal changed therefore gets a conflict. If the change deleted the batch, the form gets a 404 instead. `isOutdated` in [`api.ts`](../../frontend/src/scripts/api.ts) handles both.
 
-Members and the section of an ingredient have no version. The client sends the values that the form started from as `previous`, and the backend returns 409 when they are no longer the saved ones. See the `PUT` routes in [`Members.kt`](../../backend/src/main/kotlin/nutrition/Members.kt) and [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt).
+Members, the section of an ingredient, and the first day of the week have no version. The client sends the values that the form started from as `previous`, and the backend returns 409 when they are no longer the saved ones. See the `PUT` routes in [`Members.kt`](../../backend/src/main/kotlin/nutrition/Members.kt), [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt), and [`HouseholdSettings.kt`](../../backend/src/main/kotlin/nutrition/HouseholdSettings.kt).
 
 Ticks have no version either, so the last save wins. A tick of an ingredient still returns 409 when the quantity to buy on screen is no longer the current one, because the parent did not see the new quantity. A recipe edit does not change the version of its planned batches.
 
