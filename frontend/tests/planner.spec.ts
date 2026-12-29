@@ -203,6 +203,7 @@ test('change the portions with one tap, and follow the diners until then', async
   }
 
   await expect(portions).toHaveValue('');
+  await expect(decrease).toBeDisabled();
   await diner(adults[0]).check();
   await expect(portions).toHaveValue('1');
   await diner(kids[0]).check();
@@ -220,12 +221,16 @@ test('change the portions with one tap, and follow the diners until then', async
   await diner(kids[1]).uncheck();
   await expect(portions).toHaveValue('4');
 
-  for (const invalid of ['', '2.5']) {
+  for (const invalid of ['', '2.5', ',', '-']) {
+    await portions.fill('4');
     await portions.fill(invalid);
     await save.click();
     await expect(editor.getByRole('alert')).toHaveText('Enter a positive whole number of portions.');
   }
+  // The field refuses letters, and keeps the total that it shows.
   await portions.fill('4');
+  await portions.fill('a');
+  await expect(portions).toHaveValue('4');
   await save.click();
   await expect(meal).toContainText('4 portions');
 

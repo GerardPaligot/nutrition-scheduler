@@ -52,6 +52,9 @@ export function TextArea({ label, className, ...props }: ComponentProps<'textare
 const step = 'flex w-11 shrink-0 cursor-pointer items-center justify-center text-muted hover:bg-raised hover:text-ink fine:w-9 '
   + 'data-disabled:cursor-default data-disabled:opacity-50 [&_svg]:size-4';
 
+/** Text that the number field accepts, whether or not it is a number. It refuses other text and keeps what it shows. */
+const acceptedText = /^[\d .,+\-−–]*$/;
+
 /**
  * A whole number of portions. The form checks the range, so that the field never replaces what the user typed.
  * The locale reads a comma as a decimal mark. With `en`, Base UI drops the comma and turns 2,5 into 25.
@@ -69,8 +72,13 @@ export function PortionsInput({ label, value, onChange }:
     >
       <label htmlFor={id} className="field-label">{label}</label>
       <NumberField.Group className="flex max-w-56 overflow-hidden rounded-md border border-control bg-panel focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-(--focus)">
-        <NumberField.Decrement aria-label={`Decrease ${name}`} className={`${step} border-r border-line`}><Minus aria-hidden="true" /></NumberField.Decrement>
-        <NumberField.Input className="min-h-11 w-full min-w-0 bg-transparent px-3 text-base tabular-nums outline-none read-only:text-muted fine:min-h-[calc(2.25rem-2px)] fine:text-sm" />
+        <NumberField.Decrement disabled={value === null} aria-label={`Decrease ${name}`} className={`${step} border-r border-line`}><Minus aria-hidden="true" /></NumberField.Decrement>
+        <NumberField.Input
+          // Base UI does not report text without a number, such as a comma, and the old value would be saved.
+          // This handler runs first, so a text with a number replaces the null in the same event.
+          onChange={(event) => { if (!pending && acceptedText.test(event.target.value)) onChange(null); }}
+          className="min-h-11 w-full min-w-0 bg-transparent px-3 text-base tabular-nums outline-none read-only:text-muted fine:min-h-[calc(2.25rem-2px)] fine:text-sm"
+        />
         <NumberField.Increment aria-label={`Increase ${name}`} className={`${step} border-l border-line`}><Plus aria-hidden="true" /></NumberField.Increment>
       </NumberField.Group>
     </NumberField.Root>
