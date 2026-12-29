@@ -314,7 +314,7 @@ test('a cooked batch preserves its ingredients and supplies leftovers without a 
   await leftover.getByRole('button', { name: `Edit ${name}` }).click();
   editor = page.getByRole('dialog');
   await chooseOption(editor.getByRole('combobox', { name: 'Cooking batch' }), 'No batch');
-  await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveValue('');
+  await expect(editor.getByRole('combobox', { name: 'Recipe' })).toHaveValue(name + ' revised');
   await editor.getByRole('button', { name: 'Cancel' }).click();
   await leftover.getByRole('link').click();
   await expect(card).toContainText('Cooked yield: 6 portions · 5 allocated · 1 unassigned');
@@ -437,6 +437,58 @@ test('a saved meal moves to the planned batch of another recipe', async ({ page,
   await expectAutomatic(editor, target.meal.batchId);
   expect(await saveMeal(page, 'PUT')).toMatchObject({ id: meal.id, batchId: target.meal.batchId, recipeName: target.name });
   expect((await page.request.get(`/api${path}`)).status()).toBe(404);
+});
+
+test('a saved meal from a cooked batch selects a batch again after another recipe', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const other = await planBatch(page, baseURL!, '2026-01-12', 2);
+  const { write, name, meal, path, version } = await planBatch(page, baseURL!, '2026-01-13', 2);
+  await write('POST', `${path}/cook`, { cookDate: '2026-01-13', cookedYield: 2, version: await version() });
+  await page.goto('/#planner/2026-01-12');
+  await plannedMeal(page, 'Tuesday, Jan 13', name).getByRole('button', { name: `Edit ${name}` }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit meal' });
+  const recipe = editor.getByRole('combobox', { name: 'Recipe' });
+  await chooseOption(batchField(editor), 'No batch');
+  await expect(recipe).toHaveValue(name);
+  await chooseRecipe(recipe, other.name);
+  await expectAutomatic(editor, other.meal.batchId);
+  // The batch is full, but only with the portions of this meal.
+  await chooseRecipe(recipe, name);
+  await expectAutomatic(editor, meal.batchId);
+});
+
+test('an edited meal can return to its own batch of a fixed size that is full', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const other = await planBatch(page, baseURL!, '2033-03-21', 2);
+  const { write, name, meal, path, version } = await planBatch(page, baseURL!, '2033-03-22', 2);
+  await write('PUT', path, { cookDate: '2033-03-22', fixedYield: 2, version: await version() });
+  await page.goto('/#planner/2033-03-21');
+  await plannedMeal(page, 'Tuesday, Mar 22', name).getByRole('button', { name: `Edit ${name}` }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit meal' });
+  const recipe = editor.getByRole('combobox', { name: 'Recipe' });
+  await chooseRecipe(recipe, other.name);
+  await expectAutomatic(editor, other.meal.batchId);
+  await chooseRecipe(recipe, name);
+  await expectAutomatic(editor, meal.batchId);
+});
+
+test('a batch is not selected from an old list when the refresh fails', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { write, name, member, meal, path, version } = await planBatch(page, baseURL!, '2033-03-28', 2);
+  await write('PUT', path, { cookDate: '2033-03-28', fixedYield: 4, version: await version() });
+  await page.goto('/#planner/2033-03-28');
+  const editor = await addServing(page, 'Wednesday, Mar 30', name, member.name, '2');
+  await expectAutomatic(editor, meal.batchId);
+  await saveMeal(page);
+
+  // The list that the browser still has shows the two portions that the last meal took.
+  await page.route('**/api/batches/options', (route) => route.abort());
+  const failed = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/api/batches/options'));
+  await addServing(page, 'Thursday, Mar 31', name, member.name, '1');
+  await failed;
+  await expectNoBatch(editor);
+  await batchField(editor).click();
+  await expect(page.getByRole('option', { name: batchOption(String(meal.batchId)) })).toBeVisible();
 });
 
 test('two parents share batch changes and an older form cannot change the new plan', async ({ browser, baseURL }) => {

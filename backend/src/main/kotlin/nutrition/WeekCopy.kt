@@ -58,6 +58,7 @@ internal data class CurrentRecipe(val id: Long, val name: String)
 
 /** The recipe to cook again for each batch, by batch ID. A batch without a match is absent. */
 internal fun currentRecipes(household: Long, batches: Collection<BatchRecord>): Map<Long, CurrentRecipe> {
+    if (batches.isEmpty()) return emptyMap()
     val ids = batches.mapNotNull { it.recipeId ?: it.sourceRecipeId }
     val names = batches.map { it.name }
     val recipes = Recipes.select(Recipes.id, Recipes.name)

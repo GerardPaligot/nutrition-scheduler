@@ -136,7 +136,7 @@ The backend reports a shortage when meals use more portions than the batch yield
 
 ## Automatic batch selection
 
-The meal dialog selects a batch in the browser, by the [cooking batch rules](../../PROJECT_SCOPE.md#cooking-batches). The draft of the form holds `automaticBatch` until the parent chooses an option, and `matchingBatch` in [`batch-model.ts`](../../frontend/src/scripts/batch-model.ts) finds the batch again on each render. Do not store the result, or it would miss a refresh of the batches. The server receives an ordinary batch ID. It accepts a batch of any recipe of the household, also when a meal is edited.
+The meal dialog selects a batch in the browser, by the [cooking batch rules](../../PROJECT_SCOPE.md#cooking-batches). A new meal holds `automaticBatch` until the parent chooses an option. A saved meal starts with its saved batch or **No batch**, and choosing another recipe sets `automaticBatch` (`chosenRecipe` in [`planner-model.ts`](../../frontend/src/scripts/planner-model.ts)). `matchingBatch` in [`batch-model.ts`](../../frontend/src/scripts/batch-model.ts) finds the batch again on each render. Do not store the result, or it would miss a refresh of the batches. The dialog uses only a list that was loaded after it opened, because saving a meal does not refresh the cached one. The server receives an ordinary batch ID. It accepts a batch of any recipe of the household, also when a meal is edited.
 
 ## Copy of an earlier week
 

@@ -8,7 +8,7 @@ This milestone implements step 3 of the [project scope](PROJECT_SCOPE.md). Both 
 - Show batches by cook date and show which batch supplies each linked meal. The schedule [hides cooked batches that are finished](PROJECT_SCOPE.md#cooking-batches). A batch detail shows the linked meals, including those in other weeks. A parent can choose an existing cooked batch when adding a meal for leftovers.
 - Default to automatic sizing. The planned yield equals the total portions assigned to the batch. Choose a fixed yield to cook a specific amount or set some aside. Editing, moving, or removing a meal recalculates totals without changing the other meals.
 - Show planned or cooked yield, allocated portions, and the number unassigned. If allocations exceed the yield, show the shortage instead of a negative count. Flag any linked meal dated before the batch's cook date so the household can correct the plan.
-- Let the user unlink or switch the batch for a single meal. Require the user to choose a recipe when unlinking a cooked batch so the meal still has a dish. A planned batch with a fixed yield can be removed after its linked meals are reassigned or unlinked. An automatic batch is [deleted with its last meal](PROJECT_SCOPE.md#cooking-batches).
+- Let the user unlink or switch the batch for a single meal. A meal unlinked from a cooked batch needs a recipe, so that it still has a dish. The form [starts with the recipe of the batch](PROJECT_SCOPE.md#search-for-a-recipe). A planned batch with a fixed yield can be removed after its linked meals are reassigned or unlinked. An automatic batch is [deleted with its last meal](PROJECT_SCOPE.md#cooking-batches).
 
 ## From planned to cooked
 

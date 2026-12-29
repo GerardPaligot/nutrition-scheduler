@@ -92,11 +92,15 @@ test('another recipe selects a batch again, and the same recipe keeps the choice
   }
 });
 
-test('a batch option that the parent chose before the first recipe stays', () => {
+test('a batch option that the parent chose before the first recipe of a new meal stays', () => {
   for (const batch of ['none', 'new', automaticBatch]) {
-    const empty = { ...form, recipe: null, batch };
-    expect({ ...empty, ...chosenRecipe(empty, '4') }).toEqual({ ...form, batch });
+    const empty = { ...form, recipe: null, batch, version: undefined };
+    expect({ ...empty, ...chosenRecipe(empty, '4') }).toEqual({ ...form, batch, version: undefined });
   }
+});
+
+test('any recipe is another one for a saved meal whose cooked batch matches no recipe', () => {
+  expect(chosenRecipe({ ...form, recipe: null, batch: 'none' }, '4')).toEqual({ recipe: '4', batch: automaticBatch });
 });
 
 test('a saved meal refers to either a recipe or a batch', () => {

@@ -77,11 +77,14 @@ function MealEditor(props: EditorProps) {
   const batches = useQuery(queries.batches);
   // The list can have a recipe that another device added after `recipes` was loaded.
   const [listed, setListed] = useState<RecipeUse>();
+  // The cached batches can be from before the last saved meal, which may have taken the portions that they show.
+  const [openedAt] = useState(Date.now);
+  const batchesRefreshed = batches.dataUpdatedAt >= openedAt;
   if (recipes.data && members.data && batches.data) {
     const known = !listed || recipes.data.some((recipe) => recipe.id === listed.id);
     const choices = { recipes: known ? recipes.data : [...recipes.data, listed], members: members.data, batches: batches.data };
     const empty = !choices.members.length || (!choices.recipes.length && !batchChoices(choices.batches, 0, props.meal?.batchId).length);
-    if (!empty) return <MealFields {...props} {...choices} listed={listed} onListed={setListed} />;
+    if (!empty) return <MealFields {...props} {...choices} batchesRefreshed={batchesRefreshed} listed={listed} onListed={setListed} />;
     return (
       <div className="grid gap-4 p-5">
         <Message role="alert">Add at least one diner and a recipe or cooked batch before planning a meal.</Message>
@@ -104,10 +107,11 @@ function MealEditor(props: EditorProps) {
   );
 }
 
-function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, listed, onListed, members, batches }:
-  EditorProps & { recipes: Pick<RecipeSummary, 'id' | 'name'>[]; listed?: RecipeUse; onListed(recipe: RecipeUse): void; members: HouseholdMember[]; batches: Batch[] }) {
+function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, listed, onListed, members, batches, batchesRefreshed }:
+  EditorProps & { recipes: Pick<RecipeSummary, 'id' | 'name'>[]; listed?: RecipeUse; onListed(recipe: RecipeUse): void; members: HouseholdMember[]; batches: Batch[]; batchesRefreshed: boolean }) {
   const client = useQueryClient();
-  const recipeId = meal?.recipeId ?? batches.find((batch) => batch.id === meal?.batchId)?.recipeId ?? listed?.id;
+  const savedBatch = batches.find((batch) => batch.id === meal?.batchId);
+  const recipeId = meal?.recipeId ?? savedBatch?.recipeId ?? savedBatch?.sourceRecipeId ?? listed?.id;
   const draft = useDraft<MealForm>({
     date: meal?.date ?? date,
     slot: meal?.slot ?? slot,
@@ -119,7 +123,8 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
     version: meal?.version,
   });
   const automatic = draft.value.batch === automaticBatch;
-  const match = automatic ? matchingBatch(batches, { ...draft.value, portions: shownPortions(draft.value) }, meal) : undefined;
+  const match = automatic && batchesRefreshed
+    ? matchingBatch(batches, { ...draft.value, portions: shownPortions(draft.value) }, meal) : undefined;
   const form = automatic ? { ...draft.value, batch: String(match?.id ?? noBatch) } : draft.value;
   const change = (patch: Partial<MealForm>) => draft.change(() => patch);
   const [problem, setProblem] = useState('');
@@ -180,8 +185,8 @@ function MealFields({ date, slot, meal, save, start, onCancel, onDone, recipes, 
             label="Cooking batch" triggerRef={batchSetsRecipe ? startsAt : undefined} options={batchOptions}
             value={form.batch} onChange={(batch) => change({ batch })}
           />
-          {/* The line stays when it is empty, so that the fields below do not move under the pointer. */}
-          <p role="status" className="min-h-5 text-[0.8125rem]/5 text-muted">{match && 'This batch was selected automatically.'}</p>
+          {/* While the batch is automatic, the line stays when it is empty, so that the fields below do not move under the pointer. */}
+          <p role="status" className={automatic ? 'min-h-5 text-sm text-muted' : 'sr-only'}>{match && 'This batch was selected automatically.'}</p>
         </div>
         {form.batch === newBatch && (
           <DateInput label="Cook date" name="cookDate" value={form.cookDate} onChange={(event) => change({ cookDate: event.target.value })} />

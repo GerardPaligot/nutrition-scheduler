@@ -124,10 +124,13 @@ export function editedPortions(dinerIds: number[], count: number | null): MealFo
   return count === dinerPortions(dinerIds) ? automaticPortions : count;
 }
 
-/** Another recipe selects a batch again. A batch option that the parent chose before the first recipe stays. */
+/**
+ * Another recipe selects a batch again. A batch option that the parent chose before the first recipe of a new meal stays.
+ * A saved meal always has a recipe. It is null here only when no recipe matches its cooked batch, so any choice is another one.
+ */
 export function chosenRecipe(form: MealForm, recipe: string): Partial<MealForm> {
   if (recipe === form.recipe) return {};
-  return form.recipe === null ? { recipe } : { recipe, batch: automaticBatch };
+  return form.recipe === null && form.version === undefined ? { recipe } : { recipe, batch: automaticBatch };
 }
 
 export function mealProblem(form: MealForm, usesCookedBatch: boolean) {
