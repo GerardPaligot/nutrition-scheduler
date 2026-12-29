@@ -60,7 +60,7 @@ function BatchList({ week, edits, changeEdit, selected, markCooked, settled }:
       {elsewhere && <MovedBatch key={selected} id={selected} markCooked={markCooked} />}
       {batches.length === 0 && (
         <div className="rounded-lg border border-line bg-panel">
-          <Empty>No batches scheduled for this week. <a className="text-link" href="#planner">Plan a batch from a meal</a>.</Empty>
+          <Empty>{week.batches.length > 0 ? 'All batches of this week are cooked, and their meals are past.' : 'No batches scheduled for this week.'} <a className="text-link" href="#planner">Plan a batch from a meal</a>.</Empty>
         </div>
       )}
       <div className="grid gap-3">
@@ -121,6 +121,9 @@ function BatchCard({ batch, edit, changeEdit, selected, markCooked, week, today 
   function releaseCard() {
     changeEdit((current) => current.plan || current.cooked ? current : undefined);
   }
+
+  // A request does not report back to a card that has left the screen.
+  useEffect(() => releaseCard, []);
 
   /** Closes the card of a batch that no longer exists. */
   function close() {

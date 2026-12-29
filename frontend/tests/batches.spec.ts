@@ -217,7 +217,7 @@ test('a finished cooked batch is hidden from its week until it gets portions bac
     await route.fulfill({ response });
   });
   await card.getByRole('button', { name: 'Save cooked batch' }).click();
-  await expect(emptyWeek(page)).toBeVisible();
+  await expect(page.getByText('All batches of this week are cooked, and their meals are past.')).toBeVisible();
   await expect(card).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Cooking schedule' })).toBeFocused();
 
@@ -234,6 +234,29 @@ test('a finished cooked batch is hidden from its week until it gets portions bac
   await expect(card).toBeVisible();
   await card.locator('summary').first().click();
   await expect(card).toContainText('Cooked yield: 5 portions · 4 allocated · 1 unassigned');
+});
+
+test('a batch that is cooked while the parent opens another week shows as cooked on return', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { write, path, version, card } = await planBatch(page, baseURL!, '2026-07-20', 2);
+  await write('PUT', path, { cookDate: '2026-07-20', fixedYield: 3, version: await version() });
+  await page.goto('/#cooking/2026-07-20');
+  await card.locator('summary').first().click();
+  await card.getByText('Mark cooked', { exact: true }).click();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/cook', async (route) => {
+    await held;
+    await route.continue();
+  });
+  const saved = page.waitForResponse('**/cook');
+  await card.getByRole('button', { name: 'Save cooked batch' }).click();
+  await page.getByRole('link', { name: 'Next week' }).click();
+  await expect(card).toHaveCount(0);
+  answer();
+  expect((await saved).status()).toBe(200);
+  await page.getByRole('link', { name: 'Previous week' }).click();
+  await expect(card.locator('summary').first()).toContainText('Cooked');
 });
 
 test('a refused cooked yield keeps its message, and the card follows the latest batch', async ({ page, baseURL }) => {

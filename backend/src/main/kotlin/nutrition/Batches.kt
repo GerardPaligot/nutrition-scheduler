@@ -128,9 +128,12 @@ internal fun bumpBatchVersions(batches: Collection<LockedBatch>) {
  * Deletes the planned batches among [ids] that have neither a fixed yield nor a meal. Call it after each change that can
  * leave a batch so, and hold the locks of [lockBatches], so that no other change can add a meal at the same time.
  */
-internal fun deleteEmptyBatches(household: Long, ids: Collection<Long>): Int = CookingBatches.deleteWhere {
-    (householdId eq household) and (id inList ids) and recipeId.isNotNull() and fixedYield.isNull() and
-        notExists(MealAssignments.select(MealAssignments.id).where { MealAssignments.batchId eq CookingBatches.id })
+internal fun deleteEmptyBatches(household: Long, ids: Collection<Long>): Int {
+    if (ids.isEmpty()) return 0
+    return CookingBatches.deleteWhere {
+        (householdId eq household) and (id inList ids) and recipeId.isNotNull() and fixedYield.isNull() and
+            notExists(MealAssignments.select(MealAssignments.id).where { MealAssignments.batchId eq CookingBatches.id })
+    }
 }
 
 internal fun checkHouseholdRecipe(household: Long, recipe: Long) {
@@ -224,7 +227,7 @@ internal fun Route.batchRoutes(database: Database, web: WebAccess, calendar: Pla
                 it[fixedYield] = input.fixedYield
                 it[version] = batch.version + 1
             }
-            if (deleteEmptyBatches(access.householdId, listOf(id)) > 0) null
+            if (input.fixedYield == null && deleteEmptyBatches(access.householdId, listOf(id)) > 0) null
             else batchViews(access.householdId, CookingBatches.id eq id).single()
         }
         if (saved == null) call.respond(HttpStatusCode.NoContent) else call.respond(saved)
