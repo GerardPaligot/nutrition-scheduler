@@ -5,10 +5,10 @@ This milestone implements step 3 of the [project scope](PROJECT_SCOPE.md). Both 
 ## Planning a batch
 
 - Create a batch from a meal in the weekly planner. Choose the cook date and link other meals that use the same recipe. A batch can supply a single meal or meals across multiple weeks. Existing meals can be linked without re-entering their diners or portions.
-- Show batches by cook date and show which batch supplies each linked meal. A batch detail shows the linked meals, including those in other weeks. A parent can choose an existing cooked batch when adding a meal for leftovers.
+- Show batches by cook date and show which batch supplies each linked meal. The schedule [hides cooked batches that are finished](PROJECT_SCOPE.md#cooking-batches). A batch detail shows the linked meals, including those in other weeks. A parent can choose an existing cooked batch when adding a meal for leftovers.
 - Default to automatic sizing. The planned yield equals the total portions assigned to the batch. Choose a fixed yield to cook a specific amount or set some aside. Editing, moving, or removing a meal recalculates totals without changing the other meals.
 - Show planned or cooked yield, allocated portions, and the number unassigned. If allocations exceed the yield, show the shortage instead of a negative count. Flag any linked meal dated before the batch's cook date so the household can correct the plan.
-- Let the user unlink or switch the batch for a single meal. Require the user to choose a recipe when unlinking a cooked batch so the meal still has a dish. A planned batch can be removed after its linked meals are reassigned or unlinked.
+- Let the user unlink or switch the batch for a single meal. Require the user to choose a recipe when unlinking a cooked batch so the meal still has a dish. A planned batch with a fixed yield can be removed after its linked meals are reassigned or unlinked. An automatic batch is [deleted with its last meal](PROJECT_SCOPE.md#cooking-batches).
 
 ## From planned to cooked
 

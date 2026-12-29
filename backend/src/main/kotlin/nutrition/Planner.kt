@@ -215,10 +215,13 @@ private fun mealScope(household: Long, id: Long) =
 private fun requireMealVersion(version: Long?): Long =
     version?.takeIf { it > 0 } ?: invalid("A meal version is required.")
 
-private fun checkMealWrite(changed: Int, scope: Op<Boolean>) {
-    if (changed != 0) return
-    if (MealAssignments.select(MealAssignments.id).where { scope }.empty()) missing("Meal")
-    throw ApiError(HttpStatusCode.Conflict, "This meal changed on another device. Reload the week to see the latest plan.")
+/** Call it before any other check, so that an outdated form gets this conflict. Lock the batches of the meal after it. */
+private fun lockMeal(scope: Op<Boolean>, version: Long): ResultRow {
+    val meal = MealAssignments.selectAll().where { scope }.forUpdate().singleOrNull() ?: missing("Meal")
+    if (meal[MealAssignments.version] != version) {
+        throw ApiError(HttpStatusCode.Conflict, "This meal changed on another device. Reload the week to see the latest plan.")
+    }
+    return meal
 }
 
 internal fun Route.plannerRoutes(database: Database, web: WebAccess, calendar: PlannerCalendar) {
@@ -257,13 +260,13 @@ internal fun Route.plannerRoutes(database: Database, web: WebAccess, calendar: P
         val saved = database.query {
             val scope = mealScope(access.householdId, id)
             val household = access.householdId
-            val prior = MealAssignments.selectAll().where { scope }.singleOrNull() ?: missing("Meal")
+            val prior = lockMeal(scope, version)
             val previousBatch = prior[MealAssignments.batchId]
             val batches = lockBatches(household, previousBatch, (meal.source as? MealSource.Batch)?.id)
             checkMealDiners(household, meal)
             val previousRecipe = prior[MealAssignments.recipeId] ?: previousBatch?.let { batches[it]?.recipeId }
             val source = resolveMealSource(household, meal.source, previousRecipe, batches)
-            val changed = MealAssignments.update({ scope and (MealAssignments.version eq version) }) {
+            MealAssignments.update({ scope }) {
                 it[mealDate] = meal.date
                 it[slot] = meal.slot
                 it[recipeId] = source.recipeId
@@ -271,10 +274,10 @@ internal fun Route.plannerRoutes(database: Database, web: WebAccess, calendar: P
                 it[portionOverride] = meal.portionOverride
                 it[MealAssignments.version] = version + 1
             }
-            checkMealWrite(changed, scope)
             MealAssignmentDiners.deleteWhere { assignmentId eq id }
             addMealDiners(access.householdId, id, meal.dinerIds)
             bumpBatchVersions(batches.values)
+            deleteEmptyBatches(household, batches.keys)
             mealAssignments(access.householdId, MealAssignments.id eq id).single()
         }
         call.respond(saved)
@@ -286,11 +289,11 @@ internal fun Route.plannerRoutes(database: Database, web: WebAccess, calendar: P
         val version = requireMealVersion(call.request.queryParameters["version"]?.toLongOrNull())
         database.query {
             val scope = mealScope(access.householdId, id)
-            val previous = MealAssignments.select(MealAssignments.batchId).where { scope }.singleOrNull() ?: missing("Meal")
+            val previous = lockMeal(scope, version)
             val batches = lockBatches(access.householdId, previous[MealAssignments.batchId])
-            val changed = MealAssignments.deleteWhere { scope and (MealAssignments.version eq version) }
-            checkMealWrite(changed, scope)
+            MealAssignments.deleteWhere { scope }
             bumpBatchVersions(batches.values)
+            deleteEmptyBatches(access.householdId, batches.keys)
         }
         call.respond(HttpStatusCode.NoContent)
     }
