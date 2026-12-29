@@ -92,7 +92,7 @@ internal fun Route.shoppingItemRoutes(database: Database, web: WebAccess, calend
         post {
             val access = call.requireHousehold(database, web, write = true)
             val draft = call.receive<NewItemDraft>()
-            val range = shoppingRange(draft.start, draft.end, calendar)
+            val range = shoppingRange(draft.start, draft.end, calendar, access.weekStartsOn)
             val input = itemInput(draft.name, draft.amount, draft.section)
             val item = database.query {
                 val household = access.householdId

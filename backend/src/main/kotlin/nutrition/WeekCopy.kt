@@ -7,6 +7,7 @@ import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.jdbc.*
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -46,10 +47,10 @@ private data class WeekCopyDraft(val from: String, val to: String, val meals: Li
 
 private data class CopyWeeks(val from: LocalDate, val to: LocalDate)
 
-private fun copyWeeks(from: String?, to: String?, calendar: PlannerCalendar): CopyWeeks {
+private fun copyWeeks(from: String?, to: String?, calendar: PlannerCalendar, firstDay: DayOfWeek): CopyWeeks {
     if (from == null || to == null) invalid("Choose the week to copy and the week to fill.")
     val today = calendar.today()
-    val weeks = CopyWeeks(calendar.weekStart(from, today), calendar.weekStart(to, today))
+    val weeks = CopyWeeks(calendar.weekStart(from, today, firstDay), calendar.weekStart(to, today, firstDay))
     if (weeks.from >= weeks.to) invalid("Choose a week to copy that is before the week to fill.")
     return weeks
 }
@@ -109,7 +110,8 @@ private fun copyMeals(household: Long, weeks: CopyWeeks, selected: Set<SelectedM
 internal fun Route.weekCopyRoutes(database: Database, web: WebAccess, calendar: PlannerCalendar) {
     get("/planner/copy") {
         val access = call.requireHousehold(database, web)
-        val weeks = copyWeeks(call.request.queryParameters["from"], call.request.queryParameters["to"], calendar)
+        val weeks = copyWeeks(call.request.queryParameters["from"], call.request.queryParameters["to"], calendar,
+            access.weekStartsOn)
         val preview = database.query {
             exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             WeekCopyPreview(weeks.from.toString(), weeks.to.toString(), copyableMeals(access.householdId, weeks),
@@ -121,7 +123,7 @@ internal fun Route.weekCopyRoutes(database: Database, web: WebAccess, calendar: 
     post("/planner/copy") {
         val access = call.requireHousehold(database, web, write = true)
         val input = call.receive<WeekCopyDraft>()
-        val weeks = copyWeeks(input.from, input.to, calendar)
+        val weeks = copyWeeks(input.from, input.to, calendar, access.weekStartsOn)
         if (input.meals.isEmpty()) invalid("Select at least one meal to copy.")
         val saved = database.query {
             exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")

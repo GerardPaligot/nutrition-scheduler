@@ -2,6 +2,7 @@ package nutrition
 
 import io.ktor.http.HttpStatusCode
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -31,15 +32,26 @@ class PlannerTest {
         val clock = Clock.fixed(Instant.parse("2026-12-27T23:30:00Z"), ZoneOffset.UTC)
         val calendar = PlannerCalendar(clock = clock)
         assertEquals(LocalDate.of(2026, 12, 28), calendar.today())
-        assertEquals(LocalDate.of(2026, 12, 28), calendar.weekStart(null, calendar.today()))
+        assertEquals(LocalDate.of(2026, 12, 28), calendar.weekStart(null, calendar.today(), DayOfWeek.MONDAY))
     }
 
     @Test
     fun `Sunday and the following Monday belong to different weeks across a year boundary`() {
         val calendar = PlannerCalendar()
         val today = LocalDate.of(2026, 12, 28)
-        assertEquals(today, calendar.weekStart("2027-01-03", today))
-        assertEquals(LocalDate.of(2027, 1, 4), calendar.weekStart("2027-01-04", today))
+        assertEquals(today, calendar.weekStart("2027-01-03", today, DayOfWeek.MONDAY))
+        assertEquals(LocalDate.of(2027, 1, 4), calendar.weekStart("2027-01-04", today, DayOfWeek.MONDAY))
+    }
+
+    @Test
+    fun `every date finds the first day of its week for all seven settings across a year boundary`() {
+        val calendar = PlannerCalendar()
+        val from = LocalDate.of(2026, 12, 28)
+        for (offset in 0L..6L) {
+            val start = from.plusDays(offset)
+            for (day in 0L..6L) assertEquals(start, calendar.weekStart(start.plusDays(day).toString(), from, start.dayOfWeek))
+            assertEquals(start.minusDays(7), calendar.weekStart(start.minusDays(1).toString(), from, start.dayOfWeek))
+        }
     }
 
     @Test

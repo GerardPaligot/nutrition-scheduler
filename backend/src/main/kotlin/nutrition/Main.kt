@@ -70,6 +70,7 @@ internal fun Application.module(database: Database, web: WebAccess, plannerCalen
             }
             accessRoutes(database, web)
             memberRoutes(database, web)
+            householdSettingsRoutes(database, web)
             recipeRoutes(database, web)
             plannerRoutes(database, web, plannerCalendar)
             weekCopyRoutes(database, web, plannerCalendar)

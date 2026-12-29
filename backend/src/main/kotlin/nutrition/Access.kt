@@ -14,12 +14,14 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.time.DayOfWeek
 import java.time.Instant
 import java.util.Base64
 
 internal object Households : Table("households") {
     val id = long("id").autoIncrement()
     val name = text("name")
+    val weekStartsOn = enumerationByName<DayOfWeek>("week_starts_on", 9).default(DayOfWeek.MONDAY)
     override val primaryKey = PrimaryKey(id)
 }
 
@@ -72,7 +74,12 @@ private data class PairedDevice(val id: Long, val name: String, val pairedAt: Lo
 @Serializable
 internal data class DeviceSession(val householdName: String, val managesDevices: Boolean, val csrfToken: String)
 
-internal data class HouseholdAccess(val householdId: Long, val deviceId: Long, val session: DeviceSession)
+internal data class HouseholdAccess(
+    val householdId: Long,
+    val deviceId: Long,
+    val session: DeviceSession,
+    val weekStartsOn: DayOfWeek,
+)
 
 internal data class WebAccess(val origin: String) {
     private val uri = URI(origin)
@@ -146,7 +153,8 @@ internal suspend fun ApplicationCall.requireHousehold(database: Database, web: W
             .singleOrNull()
             ?.let {
                 HouseholdAccess(it[Devices.householdId], it[Devices.id],
-                    DeviceSession(it[Households.name], it[Devices.manager], it[Devices.csrfToken]))
+                    DeviceSession(it[Households.name], it[Devices.manager], it[Devices.csrfToken]),
+                    it[Households.weekStartsOn])
             }
     } ?: unauthorized()
     if (write && request.header("X-CSRF-Token") != access.session.csrfToken) {

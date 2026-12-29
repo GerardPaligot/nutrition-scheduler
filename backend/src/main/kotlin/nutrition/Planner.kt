@@ -105,8 +105,8 @@ internal class PlannerCalendar(
 ) {
     fun today(): LocalDate = LocalDate.ofInstant(clock.instant(), timezone)
 
-    fun weekStart(value: String?, today: LocalDate): LocalDate =
-        (value?.let(::mealDate) ?: today).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    fun weekStart(value: String?, today: LocalDate, firstDay: DayOfWeek): LocalDate =
+        (value?.let(::mealDate) ?: today).with(TemporalAdjusters.previousOrSame(firstDay))
 }
 
 private val isoDate = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -152,8 +152,8 @@ internal fun mealAssignments(household: Long, filter: Op<Boolean>): List<MealAss
     }
 }
 
-internal fun plannedMeals(household: Long, monday: LocalDate): List<MealAssignment> =
-    mealAssignments(household, (MealAssignments.mealDate greaterEq monday) and (MealAssignments.mealDate less monday.plusDays(7)))
+internal fun plannedMeals(household: Long, start: LocalDate): List<MealAssignment> =
+    mealAssignments(household, (MealAssignments.mealDate greaterEq start) and (MealAssignments.mealDate less start.plusDays(7)))
 
 private fun checkMealDiners(household: Long, meal: MealInput) {
     val dinerCount = Members.select(Members.id)
@@ -224,12 +224,12 @@ internal fun Route.plannerRoutes(database: Database, web: WebAccess, calendar: P
     get("/planner") {
         val access = call.requireHousehold(database, web)
         val today = calendar.today()
-        val monday = calendar.weekStart(call.request.queryParameters["week"], today)
+        val start = calendar.weekStart(call.request.queryParameters["week"], today, access.weekStartsOn)
         val meals = database.query {
             exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            plannedMeals(access.householdId, monday)
+            plannedMeals(access.householdId, start)
         }
-        call.respond(PlannedWeek(monday.toString(), today.toString(), meals))
+        call.respond(PlannedWeek(start.toString(), today.toString(), meals))
     }
 
     post("/planner/meals") {

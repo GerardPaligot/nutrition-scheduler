@@ -173,13 +173,13 @@ internal fun Route.batchRoutes(database: Database, web: WebAccess, calendar: Pla
     get("/batches") {
         val access = call.requireHousehold(database, web)
         val today = calendar.today()
-        val monday = calendar.weekStart(call.request.queryParameters["week"], today)
+        val start = calendar.weekStart(call.request.queryParameters["week"], today, access.weekStartsOn)
         val batches = database.query {
             exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             batchViews(access.householdId,
-                (CookingBatches.cookDate greaterEq monday) and (CookingBatches.cookDate less monday.plusDays(7)))
+                (CookingBatches.cookDate greaterEq start) and (CookingBatches.cookDate less start.plusDays(7)))
         }
-        call.respond(CookingWeek(monday.toString(), today.toString(), batches))
+        call.respond(CookingWeek(start.toString(), today.toString(), batches))
     }
 
     get("/batches/options") {
