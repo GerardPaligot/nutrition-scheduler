@@ -43,7 +43,7 @@ The backend is one Kotlin package, with one file per feature. A feature file hol
 | File in `backend/src/main/kotlin/nutrition/` | Responsibility |
 | --- | --- |
 | [`Main.kt`](../../backend/src/main/kotlin/nutrition/Main.kt) | Startup, configuration, JSON and error handling, `/api/health`, and registration of the feature routes. |
-| [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt) | Households, paired devices, pairing keys, `provision`, and `manager-key`. It serves `/api/session`, `/api/pair`, and `/api/devices`, and defines helpers that the other files share: `requireHousehold`, `Database.query`, and `ApiError`. |
+| [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt) | Households, paired devices, pairing keys, `provision`, and `manager-key`. It serves `/api/session`, `/api/pair`, and `/api/devices`, and defines helpers that the other files share: `requireHousehold`, `Database.query`, `Database.snapshot`, and `ApiError`. |
 | [`Members.kt`](../../backend/src/main/kotlin/nutrition/Members.kt) | Household members under `/api/members`. It also defines the shared helpers `requiredName`, `resourceId`, and `missing`. |
 | [`HouseholdSettings.kt`](../../backend/src/main/kotlin/nutrition/HouseholdSettings.kt) | `/api/household/settings`: the day on which the week of the household starts. |
 | [`Recipes.kt`](../../backend/src/main/kotlin/nutrition/Recipes.kt) | Recipes and the ingredient catalog under `/api/recipes` and `/api/ingredients`, with the store section of each ingredient. It also builds the recipe snapshot of a cooked batch and loads recipes for the shopping list and the cooking guide. |
@@ -57,7 +57,7 @@ The backend is one Kotlin package, with one file per feature. A feature file hol
 | [`ShoppingQuantities.kt`](../../backend/src/main/kotlin/nutrition/ShoppingQuantities.kt) | Scaling, unit conversion, totals, quantities to buy, and the tick rule for ingredients, for the shopping list and the cooking guide. It has no database or HTTP code. |
 | [`FoodTypes.kt`](../../backend/src/main/kotlin/nutrition/FoodTypes.kt) | The types of food, the names that belong to each, and the recognition of a name. It also gives the group of an entry and the default order of the groups. It has no database or HTTP code. |
 
-`Database.query` runs each JDBC transaction on `Dispatchers.IO`. Reads that combine several queries set the `REPEATABLE READ` isolation level, so that a concurrent edit cannot mix old and new rows.
+`Database.query` runs each JDBC transaction on `Dispatchers.IO`. Reads that combine several queries use `Database.snapshot`, which sets the `REPEATABLE READ` isolation level first, so that a concurrent edit cannot mix old and new rows. If a function must run in such a transaction, give it the receiver `Snapshot`. A call from `Database.query` then does not compile.
 
 ## Frontend
 

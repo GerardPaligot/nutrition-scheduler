@@ -71,8 +71,7 @@ class ShoppingIntegrationTest : PostgresIntegrationTest() {
             }
             assertEquals(HttpStatusCode.NoContent, removed.status)
 
-            val selected = database.query {
-                exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            val selected = database.snapshot {
                 val household = Households.select(Households.id).where { Households.name eq "Main household" }.single()[Households.id]
                 shoppingInputs(household, shoppingRange(null, null, calendar, DayOfWeek.MONDAY))
             }

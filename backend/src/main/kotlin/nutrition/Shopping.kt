@@ -72,8 +72,7 @@ internal data class UnbatchedMeal(val date: String, val slot: MealSlot, val reci
 
 internal data class ShoppingInputs(val batches: List<ShoppingBatch>, val unbatchedMeals: List<UnbatchedMeal>)
 
-// Call from a repeatable-read transaction so edits cannot split the batch and meal reads.
-internal fun shoppingInputs(household: Long, range: ShoppingRange): ShoppingInputs {
+internal fun Snapshot.shoppingInputs(household: Long, range: ShoppingRange): ShoppingInputs {
     val batches = batchViews(household,
         CookingBatches.recipeId.isNotNull() and (CookingBatches.cookDate.between(range.start, range.end)))
         .filter { it.portions.yield > 0 }
@@ -139,7 +138,7 @@ internal fun atHomeQuantity(amount: Amount, family: MeasurementFamily): Measured
 private fun requiredTotals(household: Long, batches: List<ShoppingBatch>) =
     ingredientTotals(batches, shoppingRecipes(household, batches.map { it.recipeId }.toSet()))
 
-private fun requiredTotal(household: Long, range: ShoppingRange, key: IngredientKey) =
+private fun Snapshot.requiredTotal(household: Long, range: ShoppingRange, key: IngredientKey) =
     requiredTotals(household, shoppingInputs(household, range).batches)[key]
         ?: throw ApiError(HttpStatusCode.NotFound, "This ingredient is no longer on the shopping list. Reload the list.")
 
@@ -194,8 +193,7 @@ private fun writeAtHome(household: Long, range: ShoppingRange, key: IngredientKe
  */
 private suspend fun Database.saveAtHome(
     household: Long, range: ShoppingRange, key: IngredientKey, version: Long, atHome: (ShoppingLine, IngredientTotal) -> MeasuredQuantity?,
-): ShoppingLine = query {
-    exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+): ShoppingLine = snapshot {
     val total = requiredTotal(household, range, key)
     val bought = tickedQuantities(household, range)[key]
     val line = total.line(key, atHomeEntries(household, range)[key], bought)
@@ -223,8 +221,7 @@ private fun writeTick(household: Long, range: ShoppingRange, key: IngredientKey,
 /** Ticks or unticks a line, and returns it. [seen] is the quantity to buy on the screen of the parent. */
 private suspend fun Database.saveTick(
     household: Long, range: ShoppingRange, key: IngredientKey, ticked: Boolean, seen: Amount,
-): ShoppingLine = query {
-    exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+): ShoppingLine = snapshot {
     val total = requiredTotal(household, range, key)
     val entry = atHomeEntries(household, range)[key]
     val line = total.line(key, entry, tickedQuantities(household, range)[key])
@@ -247,8 +244,7 @@ internal fun Route.shoppingRoutes(database: Database, web: WebAccess, calendar: 
         val access = call.requireHousehold(database, web)
         val range = shoppingRange(call.request.queryParameters["start"], call.request.queryParameters["end"], calendar,
             access.weekStartsOn)
-        val list = database.query {
-            exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        val list = database.snapshot {
             val inputs = shoppingInputs(access.householdId, range)
             val lines = shoppingLines(requiredTotals(access.householdId, inputs.batches), atHomeEntries(access.householdId, range),
                 tickedQuantities(access.householdId, range))

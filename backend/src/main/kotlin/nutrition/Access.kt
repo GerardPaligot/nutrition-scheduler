@@ -109,6 +109,22 @@ internal fun deviceName(userAgent: String?): String = listOf("iPhone", "iPad", "
 internal suspend fun <T> Database.query(block: JdbcTransaction.() -> T): T =
     withContext(Dispatchers.IO) { transaction(this@query, statement = block) }
 
+/**
+ * A transaction in which every read sees the same data, so that a concurrent edit cannot mix old and new rows.
+ * A function that takes it as its receiver runs only inside [Database.snapshot].
+ */
+internal class Snapshot private constructor() {
+    companion object {
+        suspend fun <T> run(database: Database, block: Snapshot.() -> T): T = database.query {
+            // PostgreSQL accepts this only before the first query. Exposed runs it again with the block after a conflict.
+            exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            Snapshot().block()
+        }
+    }
+}
+
+internal suspend fun <T> Database.snapshot(block: Snapshot.() -> T): T = Snapshot.run(this, block)
+
 internal fun provision(database: Database, args: List<String>): PairingKey {
     require(args.size == 1) { """Usage: provision "Household name"""" }
     val name = args.single()

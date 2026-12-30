@@ -174,8 +174,7 @@ internal fun Route.batchRoutes(database: Database, web: WebAccess, calendar: Pla
         val access = call.requireHousehold(database, web)
         val today = calendar.today()
         val start = calendar.weekStart(call.request.queryParameters["week"], today, access.weekStartsOn)
-        val batches = database.query {
-            exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        val batches = database.snapshot {
             batchViews(access.householdId,
                 (CookingBatches.cookDate greaterEq start) and (CookingBatches.cookDate less start.plusDays(7)))
         }
@@ -184,8 +183,7 @@ internal fun Route.batchRoutes(database: Database, web: WebAccess, calendar: Pla
 
     get("/batches/options") {
         val access = call.requireHousehold(database, web)
-        val batches = database.query {
-            exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        val batches = database.snapshot {
             batchViews(access.householdId)
         }
         call.respond(batches.reversed())
@@ -194,8 +192,7 @@ internal fun Route.batchRoutes(database: Database, web: WebAccess, calendar: Pla
     get("/batches/{id}") {
         val access = call.requireHousehold(database, web)
         val id = call.resourceId()
-        val batch = database.query {
-            exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        val batch = database.snapshot {
             batchViews(access.householdId, CookingBatches.id eq id).singleOrNull() ?: missing("Batch")
         }
         call.respond(batch)
@@ -204,8 +201,7 @@ internal fun Route.batchRoutes(database: Database, web: WebAccess, calendar: Pla
     get("/batches/{id}/cooking") {
         val access = call.requireHousehold(database, web)
         val id = call.resourceId()
-        val guide = database.query {
-            exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        val guide = database.snapshot {
             val batch = batchViews(access.householdId, CookingBatches.id eq id).singleOrNull() ?: missing("Batch")
             if (batch.recipeId == null) throw ApiError(HttpStatusCode.Conflict, "This batch has already been cooked.")
             val portions = batch.portions.yield
