@@ -53,4 +53,15 @@ class FoodTypesTest {
             "Spices and condiments", "Frozen food", "Drinks", "Household products", "baby", "Épicerie", "Vegetables", "Other"),
             groupNames(listOf("Vegetables", "other", "Épicerie", "drinks", "baby")))
     }
+
+    @Test
+    fun `the ordered groups come first and a new one comes before Other unless Other has a place`() {
+        val sections = listOf("Baby")
+        val rest = listOf("Fruit and vegetables", "Meat and fish", "Dairy and eggs", "Pasta, rice and grains", "Canned goods and sauces",
+            "Spices and condiments", "Frozen food", "Drinks", "Household products")
+        assertEquals(listOf("Bakery") + rest + "Baby" + "Other", groupNames(sections, listOf("bakery")))
+        assertEquals(listOf("Baby", "Bakery") + rest + "Other", groupNames(sections, listOf("baby", "bakery")))
+        assertEquals(listOf("Other", "Bakery") + rest + "Baby", groupNames(sections, listOf("other", "bakery")))
+        assertEquals(groupNames(sections), groupNames(sections, listOf("no longer used")))
+    }
 }

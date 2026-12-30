@@ -154,6 +154,11 @@ internal fun sectionId(household: Long, sectionName: String): Long {
         .where { (StoreSections.householdId eq household) and (StoreSections.canonicalName eq key) }.single()[StoreSections.id]
 }
 
+/** Those of the [ids] that are ingredients of the household. */
+internal fun existingIngredients(household: Long, ids: List<Long>): Set<Long> = Ingredients.select(Ingredients.id)
+    .where { (Ingredients.householdId eq household) and (Ingredients.id inList ids) }
+    .map { it[Ingredients.id] }.toSet()
+
 /** The names of the sections that an ingredient or an added item uses. */
 internal fun sectionNames(household: Long): List<String> {
     val ingredientSections = Ingredients.select(Ingredients.sectionId)
@@ -256,16 +261,23 @@ internal fun Route.recipeRoutes(database: Database, web: WebAccess) {
         val edit = call.receive<SectionEdit>()
         val name = edit.section?.let { requiredName(it, "section") }
         val saved = database.query {
+            lockOrder(access.householdId)
             fun nameOf(section: Long?) =
                 section?.let { StoreSections.select(StoreSections.name).where { StoreSections.id eq it }.single()[StoreSections.name] }
             val scope = (Ingredients.householdId eq access.householdId) and (Ingredients.id eq id)
-            val current = Ingredients.select(Ingredients.sectionId).where { scope }.forUpdate().singleOrNull() ?: missing("Ingredient")
-            if (nameOf(current[Ingredients.sectionId]) != edit.previous) {
+            val current = Ingredients.select(Ingredients.name, Ingredients.sectionId).where { scope }.forUpdate().singleOrNull() ?: missing("Ingredient")
+            val previous = nameOf(current[Ingredients.sectionId])
+            if (previous != edit.previous) {
                 throw ApiError(HttpStatusCode.Conflict, "This section changed on another device. Reload the list.")
             }
             val section = name?.let { sectionId(access.householdId, it) }
             Ingredients.update({ scope }) { it[Ingredients.sectionId] = section }
-            nameOf(section)
+            nameOf(section).also {
+                val group = groupOf(it, current[Ingredients.name])
+                if (catalogKey(group) != catalogKey(groupOf(previous, current[Ingredients.name]))) {
+                    placeAtEnd(access.householdId, EntryKey(EntryKind.INGREDIENT, id), group)
+                }
+            }
         }
         call.respond(IngredientSection(saved))
     }

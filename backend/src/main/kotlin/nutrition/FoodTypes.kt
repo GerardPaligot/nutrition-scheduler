@@ -169,9 +169,13 @@ private val typesByKey = FoodType.entries.associateBy { catalogKey(it.label) }
 internal fun groupOf(section: String?, name: String): String =
     if (section == null) recognizedType(name).label else typesByKey[catalogKey(section)]?.label ?: section
 
-/** Every group that a list can show, in the default order: the fixed types, the other [sections] of the household, then Other. */
-internal fun groupNames(sections: List<String>): List<String> {
+/**
+ * Every group that a list can show: first those whose key is in [ordered], in that order, then the others in the default order.
+ * The default order is the fixed types, the other [sections] of the household, then Other.
+ */
+internal fun groupNames(sections: List<String>, ordered: List<String> = emptyList()): List<String> {
     val fixed = FoodType.entries.map { it.label } - FoodType.OTHER.label
     val own = sections.filter { catalogKey(it) !in typesByKey }.sortedWith(Collator.getInstance(Locale.ROOT))
-    return fixed + own + FoodType.OTHER.label
+    val names = (fixed + own + FoodType.OTHER.label).associateBy(::catalogKey)
+    return (ordered.filter { it in names } + names.keys).distinct().map(names::getValue)
 }
