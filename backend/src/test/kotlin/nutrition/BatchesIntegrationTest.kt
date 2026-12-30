@@ -332,4 +332,16 @@ class BatchesIntegrationTest : PostgresIntegrationTest() {
             assertEquals(meals, rows("meal_assignments"))
         }
     }
+
+    private suspend fun Device.editMeal(id: Long, draft: MealDraft, version: Long = 1) =
+        send(HttpMethod.Put, "/api/planner/meals/$id", Json.encodeToString(draft.copy(version = version)))
+
+    private suspend fun Device.removeMeal(id: Long, version: Long = 1) = send(HttpMethod.Delete, "/api/planner/meals/$id?version=$version", "")
+
+    /** Changes the fixed yield of a planned batch, by default from its latest version. */
+    private suspend fun Device.planBatch(id: Long, fixed: Int?, version: Long? = null): HttpResponse {
+        val current = batch(id)
+        return send(HttpMethod.Put, "/api/batches/$id",
+            """{"cookDate":${current["cookDate"]},"fixedYield":$fixed,"version":${version ?: current["version"]}}""")
+    }
 }

@@ -201,4 +201,6 @@ class PlannerIntegrationTest : PostgresIntegrationTest() {
             }
         }
     }
+
+    private suspend fun Device.weekStartsOn() = get("/api/household/settings").jsonObject().text("weekStartsOn")
 }

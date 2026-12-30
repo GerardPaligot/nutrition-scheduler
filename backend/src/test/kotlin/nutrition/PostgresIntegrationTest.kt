@@ -21,10 +21,6 @@ import kotlin.test.*
 abstract class PostgresIntegrationTest {
     internal val origin = "http://localhost:8080"
 
-    internal fun JsonObject.order() = getValue("order").jsonObject
-
-    internal fun JsonObject.sections() = getValue("sections").jsonArray.map { it.jsonPrimitive.content }
-
     internal fun JsonObject.uses() = Triple(text("name"), getValue("lastEaten").jsonPrimitive.contentOrNull, getValue("nextPlanned").jsonPrimitive.contentOrNull)
 
     internal inner class Device(private val client: HttpClient, val cookie: String, private val csrf: String) {
@@ -50,22 +46,10 @@ abstract class PostgresIntegrationTest {
 
         suspend fun meal(draft: MealDraft) = create("/api/planner/meals", Json.encodeToString(draft))
 
-        suspend fun editMeal(id: Long, draft: MealDraft, version: Long = 1) =
-            send(HttpMethod.Put, "/api/planner/meals/$id", Json.encodeToString(draft.copy(version = version)))
-
-        suspend fun removeMeal(id: Long, version: Long = 1) = send(HttpMethod.Delete, "/api/planner/meals/$id?version=$version", "")
-
         suspend fun batch(id: Long): JsonObject {
             val response = get("/api/batches/$id")
             assertEquals(HttpStatusCode.OK, response.status)
             return response.jsonObject()
-        }
-
-        /** Changes the fixed yield of a planned batch, by default from its latest version. */
-        suspend fun planBatch(id: Long, fixed: Int?, version: Long? = null): HttpResponse {
-            val current = batch(id)
-            return send(HttpMethod.Put, "/api/batches/$id",
-                """{"cookDate":${current["cookDate"]},"fixedYield":$fixed,"version":${version ?: current["version"]}}""")
         }
 
         suspend fun cook(batch: Long, portions: Int) {
@@ -104,46 +88,9 @@ abstract class PostgresIntegrationTest {
                 put("section", section)
             }.toString())
 
-        suspend fun moveGroup(moved: String, shown: List<String>, version: Long) =
-            send(HttpMethod.Put, "/api/shopping/order/groups", buildJsonObject {
-                put("version", version)
-                put("moved", moved)
-                putJsonArray("shown") { shown.forEach(::add) }
-            }.toString())
-
-        suspend fun moveEntry(group: String, moved: JsonObject, shown: List<JsonObject>, version: Long) =
-            send(HttpMethod.Put, "/api/shopping/order/entries", buildJsonObject {
-                put("version", version)
-                put("group", group)
-                put("moved", moved)
-                putJsonArray("shown") { shown.forEach(::add) }
-            }.toString())
-
-        suspend fun defaultOrder(version: Long) = send(HttpMethod.Delete, "/api/shopping/order?version=$version", "")
-
-        suspend fun orderVersion(week: ShoppingWeek) = shopping(week).order().long("version")
-
-        /** Chooses a section for the ingredient of [line], from the section that it shows. */
-        suspend fun chooseSection(line: JsonObject, section: String?) =
-            send(HttpMethod.Put, "/api/ingredients/${line["ingredientId"]}/section", buildJsonObject {
-                put("section", section)
-                put("previous", line.getValue("section"))
-            }.toString())
-
-        suspend fun editItem(item: JsonObject, name: String = item.text("name"), section: String? = null) =
-            send(HttpMethod.Put, "/api/shopping/items/${item["id"]}", buildJsonObject {
-                put("name", name)
-                put("amount", JsonNull)
-                put("section", section)
-                put("sectionChanged", true)
-                put("version", item.getValue("version"))
-            }.toString())
-
         suspend fun week(date: String) = get("/api/planner?week=$date").jsonObject().objects("meals")
 
         suspend fun batches(date: String) = get("/api/batches?week=$date").jsonObject().objects("batches")
-
-        suspend fun weekStartsOn() = get("/api/household/settings").jsonObject().text("weekStartsOn")
 
         suspend fun startWeek(day: String, previous: String) =
             send(HttpMethod.Put, "/api/household/settings", """{"weekStartsOn":"$day","previous":"$previous"}""")

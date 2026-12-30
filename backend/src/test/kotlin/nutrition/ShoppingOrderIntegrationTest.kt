@@ -328,6 +328,8 @@ class ShoppingOrderIntegrationTest : PostgresIntegrationTest() {
         }
     }
 
+    private fun JsonObject.order() = getValue("order").jsonObject
+
     /** The entries of one part of the order, `entries` or `atEnd`. */
     private fun JsonObject.places(part: String) = order().objects(part)
 
@@ -336,4 +338,41 @@ class ShoppingOrderIntegrationTest : PostgresIntegrationTest() {
     private fun item(item: JsonObject) = entryKey("ITEM", item.getValue("id"))
 
     private fun entryKey(kind: String, id: JsonElement) = JsonObject(mapOf("kind" to JsonPrimitive(kind), "id" to id))
+
+    private fun JsonObject.sections() = getValue("sections").jsonArray.map { it.jsonPrimitive.content }
+
+    private suspend fun Device.moveGroup(moved: String, shown: List<String>, version: Long) =
+        send(HttpMethod.Put, "/api/shopping/order/groups", buildJsonObject {
+            put("version", version)
+            put("moved", moved)
+            putJsonArray("shown") { shown.forEach(::add) }
+        }.toString())
+
+    private suspend fun Device.moveEntry(group: String, moved: JsonObject, shown: List<JsonObject>, version: Long) =
+        send(HttpMethod.Put, "/api/shopping/order/entries", buildJsonObject {
+            put("version", version)
+            put("group", group)
+            put("moved", moved)
+            putJsonArray("shown") { shown.forEach(::add) }
+        }.toString())
+
+    private suspend fun Device.defaultOrder(version: Long) = send(HttpMethod.Delete, "/api/shopping/order?version=$version", "")
+
+    private suspend fun Device.orderVersion(week: ShoppingWeek) = shopping(week).order().long("version")
+
+    /** Chooses a section for the ingredient of [line], from the section that it shows. */
+    private suspend fun Device.chooseSection(line: JsonObject, section: String?) =
+        send(HttpMethod.Put, "/api/ingredients/${line["ingredientId"]}/section", buildJsonObject {
+            put("section", section)
+            put("previous", line.getValue("section"))
+        }.toString())
+
+    private suspend fun Device.editItem(item: JsonObject, name: String = item.text("name"), section: String? = null) =
+        send(HttpMethod.Put, "/api/shopping/items/${item["id"]}", buildJsonObject {
+            put("name", name)
+            put("amount", JsonNull)
+            put("section", section)
+            put("sectionChanged", true)
+            put("version", item.getValue("version"))
+        }.toString())
 }

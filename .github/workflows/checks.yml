@@ -23,11 +23,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Every file in Git counts, except documents and generated files.
+      # Every text file in Git counts, except documents and generated files. The option -I leaves out binary files.
       - name: Check the length of source and test files
         shell: bash
         run: |
-          git ls-files -z -- . ':!*.md' ':!*.jar' ':!*package-lock.json' ':!backend/gradlew*' |
+          git grep -Ilz '' -- . ':!*.md' ':!*package-lock.json' ':!backend/gradlew*' |
             xargs -0 awk '
               FNR == 801 {
                 print "::error file=" FILENAME "::" FILENAME " has more than 800 lines. Split it by feature into smaller files."
