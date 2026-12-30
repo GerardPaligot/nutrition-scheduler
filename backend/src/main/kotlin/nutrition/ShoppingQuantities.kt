@@ -46,8 +46,12 @@ internal data class ShoppingLine(
     val toBuy: Amount,
     val version: Long,
     val ticked: Boolean,
+    /** The section that a parent chose for the ingredient, or null. */
     val section: String?,
-)
+) {
+    /** The group that shows the line. */
+    val group: String = groupOf(section, name)
+}
 
 internal data class IngredientKey(val ingredientId: Long, val family: MeasurementFamily)
 

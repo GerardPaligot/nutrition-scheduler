@@ -41,7 +41,7 @@ The `backend` and `frontend` jobs also run on each push to `main`. They save the
 - **Working directory:** `backend/`
 - **Prerequisites:** JDK 17. A later Java version can start Gradle, but the build compiles and tests with a JDK 17 toolchain and does not download one.
 
-The tests cover validation, date ranges, portion and quantity calculations, pairing keys, device names, and the device cookie settings.
+The tests cover validation, date ranges, portion and quantity calculations, the recognition of food types, pairing keys, device names, and the device cookie settings.
 
 They do not cover SQL, migrations, or HTTP routes. The task excludes every test tagged `postgres`, so a pass says nothing about the integration tests.
 
@@ -63,7 +63,7 @@ TEST_DATABASE_URL=jdbc:postgresql://127.0.0.1:5433/postgres TEST_DATABASE_USER=p
 docker stop nutrition-test-db
 ```
 
-Each test creates a schema, applies all the Flyway migrations to it, and drops it at the end. The tests send requests to the Ktor application in process. They cover pairing, separation between households, transactions, rejection of stale edits, the cooking guide, the deletion of empty batches, the source recipe of a cooked batch, moving a meal to a batch of another recipe, copying a week, the recipe history, and the shopping list with its entries, ticks, added items, and sections.
+Each test creates a schema, applies all the Flyway migrations to it, and drops it at the end. The tests send requests to the Ktor application in process. They cover pairing, separation between households, transactions, rejection of stale edits, the cooking guide, the deletion of empty batches, the source recipe of a cooked batch, moving a meal to a batch of another recipe, copying a week, the recipe history, and the shopping list with its entries, ticks, added items, sections, and groups.
 
 One test applies `V11__delete_empty_batches.sql` to a database that already contains batches. The tests do not cover nginx, the Docker images, the frontend, or the other migrations of a database that already contains data.
 

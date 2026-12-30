@@ -64,7 +64,11 @@ function SectionForm({ open, line, sections, save, start, onClose }: {
       <div className="grid min-h-0 gap-4 overflow-y-auto p-5">
         <div>
           <p className="font-medium wrap-anywhere">{line.name}</p>
-          <p className="text-sm text-muted">Every list uses this section. Leave it empty for no section.</p>
+          <p className="text-sm text-muted">
+            {line.section === null
+              ? `The application chose ${line.group}. If you choose a section, every list uses it.`
+              : 'Every list uses this section. Leave it empty to let the application choose.'}
+          </p>
         </div>
         <SectionInput ref={start} sections={sections} value={draft.value.section} onChange={(section) => draft.change(() => ({ section }))} />
       </div>

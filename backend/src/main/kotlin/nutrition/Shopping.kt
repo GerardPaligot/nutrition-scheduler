@@ -89,6 +89,7 @@ private data class ShoppingList(
     val end: String,
     val ingredients: List<ShoppingLine>,
     val items: List<AddedItem>,
+    /** Every group that the list can show, in order. A form also suggests these names. */
     val sections: List<String>,
     val batches: List<ShoppingBatch>,
     val unbatchedMeals: List<UnbatchedMeal>,
@@ -249,7 +250,7 @@ internal fun Route.shoppingRoutes(database: Database, web: WebAccess, calendar: 
             val lines = shoppingLines(requiredTotals(access.householdId, inputs.batches), atHomeEntries(access.householdId, range),
                 tickedQuantities(access.householdId, range))
             ShoppingList(range.start.toString(), range.end.toString(), lines, addedItems(access.householdId, range),
-                sectionNames(access.householdId), inputs.batches, inputs.unbatchedMeals)
+                groupNames(sectionNames(access.householdId)), inputs.batches, inputs.unbatchedMeals)
         }
         call.respond(list)
     }

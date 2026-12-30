@@ -20,7 +20,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.*
 
 @Tag("postgres")
@@ -728,7 +730,7 @@ class PostgresIntegrationTest {
             assertEquals(HttpStatusCode.Created, created.status)
             val milk = created.jsonObject()
             assertEquals(JsonObject(mapOf("id" to milk.getValue("id"), "name" to JsonPrimitive("Milk"), "amount" to amount("1.5", "L"),
-                "section" to JsonPrimitive("Dairy"), "ticked" to JsonPrimitive(false), "version" to JsonPrimitive(1))), milk)
+                "section" to JsonPrimitive("Dairy"), "ticked" to JsonPrimitive(false), "version" to JsonPrimitive(1), "group" to JsonPrimitive("Dairy"))), milk)
             val soap = parent.addItem(week, "Dish soap").jsonObject()
             assertEquals(listOf<JsonElement>(JsonNull, JsonNull), listOf(soap["amount"], soap["section"]))
             assertEquals(listOf(milk, soap), partner.shopping(week).objects("items"))
@@ -743,7 +745,7 @@ class PostgresIntegrationTest {
             assertEquals(HttpStatusCode.OK, edited.status)
             val oatMilk = edited.jsonObject()
             assertEquals(JsonObject(milk + mapOf("name" to JsonPrimitive("Oat milk"), "amount" to JsonNull, "section" to JsonNull,
-                "ticked" to JsonPrimitive(true), "version" to JsonPrimitive(2))), oatMilk)
+                "ticked" to JsonPrimitive(true), "version" to JsonPrimitive(2), "group" to JsonPrimitive("Drinks"))), oatMilk)
             assertEquals(HttpStatusCode.Conflict, edit(partner, milk, "Soy milk", null).status)
             assertEquals(HttpStatusCode.Conflict, remove(partner, milk).status)
 
@@ -836,7 +838,9 @@ class PostgresIntegrationTest {
                     put("section", section)
                     put("previous", previous ?: current(line))
                 }.toString())
-            suspend fun Device.sections() = shopping(week).getValue("sections").jsonArray.map { it.jsonPrimitive.content }
+            /** The sections that are not a fixed type. */
+            suspend fun Device.sections() = shopping(week).getValue("sections").jsonArray.map { it.jsonPrimitive.content } -
+                FoodType.entries.map { it.label }.toSet()
             suspend fun section(device: Device, name: String, range: ShoppingWeek = week) = device.line(range, name)["section"]
 
             val onion = parent.line(week, "Onion COUNT")
@@ -892,6 +896,58 @@ class PostgresIntegrationTest {
             }
             assertEquals(setOf(HttpStatusCode.OK, HttpStatusCode.Conflict), statuses.toSet())
             assertEquals(emptyList(), foreign.sections())
+        }
+    }
+
+    @Test
+    fun `the list groups by name until a parent chooses a section`() = withHouseholds { database ->
+        // Rows as an earlier release left them: one without a section, and one with a section that a parent chose.
+        transaction(database) {
+            val household = Households.select(Households.id).where { Households.name eq "Main household" }.single()[Households.id]
+            for (ingredient in listOf("Carotte" to null, "Riz" to sectionId(household, "Placard"))) Ingredients.insert {
+                it[householdId] = household
+                it[name] = ingredient.first
+                it[canonicalName] = catalogKey(ingredient.first)
+                it[sectionId] = ingredient.second
+            }
+        }
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val parent = device(database, "Main household")
+            val foreign = device(database, "Other household")
+            val week = ShoppingWeek("2030-01-21", "2030-01-27")
+            for (device in listOf(parent, foreign)) {
+                val diner = device.member("Max")
+                for ((name, slot) in listOf("Carotte" to MealSlot.LUNCH, "Riz" to MealSlot.DINNER)) device.meal(
+                    MealDraft(week.start, slot, device.recipe(name), listOf(diner), newCookDate = week.start))
+            }
+            suspend fun entry(device: Device, name: String) =
+                (device.shopping(week).objects("ingredients") + device.shopping(week).objects("items")).single { it.text("name") == name }
+            suspend fun group(device: Device, name: String) = entry(device, name).text("group")
+            suspend fun choose(name: String, section: String?) = parent.send(HttpMethod.Put,
+                "/api/ingredients/${entry(parent, name)["ingredientId"]}/section", buildJsonObject {
+                    put("section", section)
+                    put("previous", entry(parent, name).getValue("section"))
+                }.toString()).status
+
+            assertEquals(listOf("Fruit and vegetables", "Placard"), listOf(group(parent, "Carotte"), group(parent, "Riz")))
+            assertEquals("Pasta, rice and grains", group(foreign, "Riz"))
+            // Other is a choice like any other. An empty one gives the ingredient back to the application.
+            assertEquals(HttpStatusCode.OK, choose("Carotte", "Other"))
+            assertEquals(JsonPrimitive("Other"), entry(parent, "Carotte")["section"])
+            assertEquals(listOf("Other", "Fruit and vegetables"), listOf(group(parent, "Carotte"), group(foreign, "Carotte")))
+            assertEquals(HttpStatusCode.OK, choose("Carotte", null))
+            assertEquals("Fruit and vegetables", group(parent, "Carotte"))
+            // A fixed type keeps its own spelling, so that it is never two groups.
+            assertEquals(HttpStatusCode.OK, choose("Riz", "frozen FOOD"))
+            assertEquals("Frozen food", group(parent, "Riz"))
+
+            val soap = parent.addItem(week, "Dish soap").jsonObject()
+            assertEquals(listOf(JsonNull, JsonPrimitive("Household products")), listOf(soap["section"], soap["group"]))
+            assertEquals("Cleaning", parent.addItem(week, "Sponge", section = "Cleaning").jsonObject().text("group"))
+            val groups = FoodType.entries.map { it.label }
+            assertEquals(groups.dropLast(1) + "Cleaning" + "Other", parent.shopping(week).getValue("sections").jsonArray.map { it.jsonPrimitive.content })
+            assertEquals(groups, foreign.shopping(week).getValue("sections").jsonArray.map { it.jsonPrimitive.content })
         }
     }
 

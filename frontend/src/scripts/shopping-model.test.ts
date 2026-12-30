@@ -20,10 +20,10 @@ test('one date is valid and incomplete or reversed dates show an error', () => {
 const pasta: ShoppingLine = {
   ingredientId: 1, name: 'Pasta', family: 'MASS', version: 2,
   required: { quantity: '1', unit: 'KG' }, atHome: { quantity: '300', unit: 'G' }, toBuy: { quantity: '700', unit: 'G' },
-  ticked: false, section: null,
+  ticked: false, section: null, group: 'Pasta, rice and grains',
 };
 
-const milk: AddedItem = { id: 1, name: 'Milk', amount: { quantity: '1.5', unit: 'L' }, section: 'Dairy', ticked: false, version: 3 };
+const milk: AddedItem = { id: 1, name: 'Milk', amount: { quantity: '1.5', unit: 'L' }, section: 'Dairy', ticked: false, version: 3, group: 'Dairy' };
 
 test('the form shows the saved entry, or an empty quantity in the unit of the line', () => {
   expect(atHomeForm(pasta)).toEqual({ quantity: '300', unit: 'G', version: 2 });
@@ -46,16 +46,18 @@ test('an added item shows its quantity in its name only when it has one', () => 
   expect(itemLabel({ ...milk, amount: null })).toBe('Milk');
 });
 
-test('ingredients and added items share the groups, sorted by name, with no section last', () => {
-  const ingredients = [{ ...pasta, name: 'Zucchini', section: 'Vegetables' }, pasta, { ...pasta, name: 'butter', section: 'Dairy' }];
-  const items = [milk, { ...milk, id: 2, name: 'Carrots', section: 'Vegetables' }, { ...milk, id: 3, name: 'Dish soap', section: null, ticked: true }];
-  const groups = sectionGroups({ ingredients, items }).map(({ section, entries }) => [section, entries.map(({ name }) => name)]);
+test('ingredients and added items share the groups, in the order of the sections, and sorted by name', () => {
+  const sections = ['Vegetables', 'Drinks', 'Dairy', 'Other'];
+  const ingredients = [{ ...pasta, group: 'Other' }, { ...pasta, name: 'Zucchini', group: 'Vegetables' }, { ...pasta, name: 'butter', group: 'Dairy' }];
+  const items = [{ ...milk, id: 3, name: 'Dish soap', group: 'Newer', ticked: true }, milk, { ...milk, id: 2, name: 'Carrots', group: 'Vegetables' }];
+  const groups = sectionGroups({ ingredients, items, sections }).map(({ group, entries }) => [group, entries.map(({ name }) => name)]);
   expect(groups).toEqual([
-    ['Dairy', ['butter', 'Milk']],
     ['Vegetables', ['Carrots', 'Zucchini']],
-    [null, ['Dish soap', 'Pasta']],
+    ['Dairy', ['butter', 'Milk']],
+    ['Other', ['Pasta']],
+    ['Newer', ['Dish soap']],
   ]);
-  expect(sectionGroups({ ingredients: [], items: [] })).toEqual([]);
+  expect(sectionGroups({ ingredients: [], items: [], sections })).toEqual([]);
 });
 
 test('a saved entry replaces only itself, and only in its own date range', () => {

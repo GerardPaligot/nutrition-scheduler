@@ -89,13 +89,13 @@ async function saveSection(page: Page, name: string, section: string) {
 
 /** Plans one batch that needs 800 g of pasta. `grow` changes the plan so that it needs 1 kg. */
 async function planPasta(session: ShoppingSession, date: string) {
-  const { member, recipe, pasta, onion } = await prepareShopping(session, `${date} ${Date.now()}`);
+  const { member, recipe, pasta, onion, diced } = await prepareShopping(session, `${date} ${Date.now()}`);
   const meal = await session.write('/api/planner/meals', {
     date, slot: 'DINNER', recipeId: recipe.id, dinerIds: [member.id], portionOverride: 12, newCookDate: date,
   });
   let version = 1;
   const cookFor = (portions: number) => session.write(`/api/batches/${meal.batchId}`, { cookDate: date, fixedYield: portions, version: version++ }, 'PUT');
-  return { pasta, onion, cookFor, grow: () => cookFor(15) };
+  return { pasta, onion, diced, cookFor, grow: () => cookFor(15) };
 }
 
 test('both parents see the same shopping list for a custom range', async ({ browser, baseURL }) => {
@@ -618,7 +618,7 @@ test('items are grouped by a section that later lists remember', async ({ page, 
   await expect(sectionGroup(page, vegetables)).toContainText(onion);
   // The row moved to the new group, and the focus follows it.
   await expect(shoppingLine(page, onion).getByRole('button', { name: 'Section' })).toBeFocused();
-  await expect(sectionGroup(page, 'No section')).toContainText(pasta);
+  await expect(sectionGroup(page, 'Pasta, rice and grains')).toContainText(pasta);
 
   await page.getByRole('button', { name: 'Add item' }).click();
   await expect(page.getByRole('dialog').locator(`option[value="${vegetables}"]`)).toHaveCount(1);
@@ -629,7 +629,7 @@ test('items are grouped by a section that later lists remember', async ({ page, 
   await expect(sectionGroup(page, vegetables).getByRole('listitem')).toHaveCount(2);
   await expect(sectionGroup(page, vegetables).getByRole('listitem').first()).toContainText(`Carrots ${pasta}`);
   await saveSection(page, pasta, dry);
-  await expect(page.getByRole('region', { name: 'Items to buy' }).getByRole('heading', { level: 3 })).toHaveText([dry, vegetables, 'No section']);
+  await expect(page.getByRole('region', { name: 'Items to buy' }).getByRole('heading', { level: 3 })).toHaveText(['Fruit and vegetables', dry, vegetables]);
 
   await setShoppingRange(page, '2027-07-26', '2027-08-02');
   await expect(page).toHaveURL(/2027-08-02$/);
@@ -637,7 +637,33 @@ test('items are grouped by a section that later lists remember', async ({ page, 
   await expect(sectionGroup(page, vegetables)).toContainText(onion);
   await saveSection(page, onion, '');
   await expect(sectionGroup(page, vegetables)).toHaveCount(0);
-  await expect(sectionGroup(page, 'No section')).toContainText(onion);
+  await expect(sectionGroup(page, 'Fruit and vegetables')).toContainText(onion);
+});
+
+test('a new list is grouped by type of food, and a correction is remembered', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { pasta, onion, diced } = await planPasta(await shoppingSession(page, baseURL!), '2028-01-03');
+  const soap = `Dish soap ${pasta}`;
+  const headings = page.getByRole('region', { name: 'Items to buy' }).getByRole('heading', { level: 3 });
+  await page.goto('/#shopping/2028-01-03/2028-01-09');
+  await page.getByRole('button', { name: 'Add item' }).click();
+  await saveItem(page, { name: soap });
+  await expect(headings).toHaveText(['Fruit and vegetables', 'Pasta, rice and grains', 'Household products']);
+  for (const name of [onion, diced]) await expect(sectionGroup(page, 'Fruit and vegetables')).toContainText(name);
+  await expect(sectionGroup(page, 'Household products')).toContainText(soap);
+
+  await saveSection(page, onion, 'Other');
+  await expect(sectionGroup(page, 'Other')).toContainText(onion);
+  await shoppingLine(page, soap).getByRole('button', { name: 'Edit' }).click();
+  await saveItem(page, { section: 'Cleaning' });
+  await expect(headings).toHaveText(['Fruit and vegetables', 'Pasta, rice and grains', 'Cleaning', 'Other']);
+
+  await setShoppingRange(page, '2028-01-03', '2028-01-10');
+  await expect(page).toHaveURL(/2028-01-10$/);
+  await expect(sectionGroup(page, 'Other')).toContainText(onion);
+  await saveSection(page, onion, '');
+  await expect(sectionGroup(page, 'Fruit and vegetables')).toContainText(onion);
+  await expect(headings).toHaveText(['Fruit and vegetables', 'Pasta, rice and grains']);
 });
 
 test('an item is easy to tick on a phone', async ({ page, baseURL }) => {
