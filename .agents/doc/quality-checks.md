@@ -63,9 +63,9 @@ TEST_DATABASE_URL=jdbc:postgresql://127.0.0.1:5433/postgres TEST_DATABASE_USER=p
 docker stop nutrition-test-db
 ```
 
-Each test creates a schema, applies all the Flyway migrations to it, and drops it at the end. The tests send requests to the Ktor application in process. They cover pairing, separation between households, transactions, rejection of stale edits, the cooking guide, the deletion of empty batches, the source recipe of a cooked batch, moving a meal to a batch of another recipe, copying a week, the recipe history, and the shopping list with its entries, ticks, added items, sections, and groups.
+Each test creates a schema, applies all the Flyway migrations to it, and drops it at the end. The tests send requests to the Ktor application in process. They cover pairing, separation between households, transactions, rejection of stale edits, the cooking guide, the deletion of empty batches, the source recipe of a cooked batch, moving a meal to a batch of another recipe, copying a week, the first day of the week, the recipe history, and the shopping list with its entries, ticks, added items, sections, and groups.
 
-One test applies `V11__delete_empty_batches.sql` to a database that already contains batches. The tests do not cover nginx, the Docker images, the frontend, or the other migrations of a database that already contains data.
+One test applies `V11__delete_empty_batches.sql` to a database that already contains batches. Another applies `V12__week_start.sql` to a database that already contains a household. The tests do not cover nginx, the Docker images, the frontend, or the other migrations of a database that already contains data.
 
 ## Frontend type check
 
@@ -98,13 +98,13 @@ They do not render React components, check types, or call the real API. The brow
   - `curl` and `openssl`
   - A free port 18080, or another port in `SMOKE_PORT`
 
-The script builds the images and starts an isolated Compose project with its own database. It pairs a managing device, which gives each test a new pairing key. Playwright then runs `frontend/tests/*.spec.ts` through nginx, Ktor, and PostgreSQL. The script restarts the backend and the database, then runs the tests that check saved data. In the first run, Playwright reports those restart tests as skipped.
+The script builds the images and starts an isolated Compose project with its own database. It pairs a managing device, which gives each test a new pairing key. Playwright then runs `frontend/tests/*.spec.ts` through nginx, Ktor, and PostgreSQL. The script restarts the backend and the database, then runs the tests that check saved data. Last, it runs `week-start.spec.ts` alone. In the first run, Playwright reports the restart tests and the tests of `week-start.spec.ts` as skipped.
 
 When it exits, the script removes its containers, network, and database volume. It does not remove the two images that it built, named `nutrition-smoke-<id>-backend` and `nutrition-smoke-<id>-frontend`.
 
 The script uses `HOUSEHOLD_TIMEZONE` from `.env` if you set it there. If the value is not a valid timezone, the backend exits at startup and the smoke test fails. The script sets its own values for the other variables that Compose reads.
 
-`interface.spec.ts` covers what all the screens share: phone navigation at 360 px, the theme, keyboard use of the meal dialog, failed requests, and unsaved input, also when another device changes the same data. It fails if a file in `src/screens/` has a form that its `changedElsewhere` list does not have, or if a test in that list no longer exists. `cook.spec.ts` replaces the wake lock of the browser, so it does not prove that a real screen stays on. `batches.spec.ts` also covers the automatic batch selection of the meal dialog. The unit tests of `batch-model.ts` cover the choice between several batches. The other files each cover one area of the product.
+`interface.spec.ts` covers what all the screens share: phone navigation at 360 px, the theme, keyboard use of the meal dialog, failed requests, and unsaved input, also when another device changes the same data. It fails if a file in `src/screens/` has a form that its `changedElsewhere` list does not have, or if a test in that list no longer exists. `cook.spec.ts` replaces the wake lock of the browser, so it does not prove that a real screen stays on. `batches.spec.ts` also covers the automatic batch selection of the meal dialog. The unit tests of `batch-model.ts` cover the choice between several batches. `week-start.spec.ts` covers the first day of the week. It changes the week of the household that all the tests share, which would break the tests that run at the same time. It therefore runs alone, when `SMOKE_WEEK_START_CHECK` is set, and restores Monday after each test. The other files each cover one area of the product.
 
 The smoke test does not cover HTTPS, secure cookies, your other `.env` values, browsers other than Chromium or Chrome, on-screen keyboards, or an upgrade of existing data. After you change the recipe list of the meal dialog, check on a real phone that it stays above the keyboard. The test does not compare screenshots or measure color contrast. Look at any visual change yourself, in both themes, on a wide screen and at 360 px. To save phone-sized screenshots during the run, set any of `SMOKE_SCREENSHOT` (recipes), `SMOKE_DEVICES_SCREENSHOT`, `SMOKE_PLANNER_SCREENSHOT`, `SMOKE_BATCH_SCREENSHOT`, `SMOKE_COOK_SCREENSHOT`, `SMOKE_COPY_SCREENSHOT`, `SMOKE_HISTORY_SCREENSHOT`, and `SMOKE_SHOPPING_SCREENSHOT` to an absolute file path.
 

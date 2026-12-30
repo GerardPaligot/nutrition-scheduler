@@ -4,7 +4,7 @@ This milestone implements step 2 of the [project scope](PROJECT_SCOPE.md). It is
 
 ## What the planner supports
 
-- Open the current week by default. Navigate to previous and next weeks or return to the current week. Use Monday through Sunday as the proposed default. Resolve today in the household’s configured timezone, initially Europe/Paris, and store meal dates without a time of day.
+- Open the current week by default. Navigate to previous and next weeks or return to the current week. The week is Monday through Sunday by default, and the [household can choose another first day](PROJECT_SCOPE.md#first-day-of-the-week). Resolve today in the household’s configured timezone, initially Europe/Paris, and store meal dates without a time of day.
 - Show lunch and dinner for each day, with a layout that works on phones and desktops. Each slot can contain zero, one, or multiple assignments. Show the recipe, diners, and portions on each assignment.
 - Add a recipe to any slot. Select diners individually or start with **Everyone**, **Parents**, or **Kids**. The shortcuts select the matching people at the time of editing. Saved assignments keep their explicit list of diners as the household changes.
 - Default to one portion per diner, using the same rule for adults and children. Allow an explicit positive whole-number portion total. Adding or removing a diner updates the total until a parent changes it with **−**, **+**, or by typing. The total then stays the same. Setting it back to the number of diners makes it follow them again.

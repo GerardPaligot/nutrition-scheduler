@@ -4,7 +4,7 @@ This milestone implements step 4 of the [project scope](PROJECT_SCOPE.md). Eithe
 
 ## Which batches count
 
-- The Shopping screen defaults to the household's current Monday through Sunday. Both the start and end dates are included. The user can choose a single day or a range spanning several weeks.
+- The Shopping screen defaults to the current week of the household. This is Monday through Sunday by default, and the [household can choose another first day](PROJECT_SCOPE.md#first-day-of-the-week). Both the start and end dates are included. The user can choose a single day or a range spanning several weeks.
 - Include each planned batch once, according to its cook date. Include its full planned yield even if some servings fall outside the selected dates. Cooked batches and meals served from their leftovers are excluded because the cooking has already happened.
 - Use the latest recipe for each planned batch. Use the assigned portion total for an automatic batch and the fixed yield for a fixed batch. A fixed batch that is short of its assigned portions contributes the ingredients for the amount planned to cook. Surface that shortage beside the contributing batch. An automatic batch without meals does not exist, because it is [deleted with its last meal](PROJECT_SCOPE.md#cooking-batches).
 - Proposed workflow for meals without a batch. Flag them separately by serving date with a link back to the planner. Creating a batch supplies the cook date and adds its ingredients when that date is in the shopping range.

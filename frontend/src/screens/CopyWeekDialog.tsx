@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useRef, useState, type RefObject } from 'react';
 import { CheckInput, Form } from '../components/fields';
@@ -35,8 +35,10 @@ function CopyForm({ open, week, save, start, onCancel, onDone }: {
   open: boolean; week: PlannedWeek; save: ReturnType<typeof useSave>; start: RefObject<HTMLButtonElement | null>;
   onCancel(): void; onDone(count: number): void;
 }) {
-  const latest = addDays(week.weekStart, -7);
-  const [from, setFrom] = useState(latest);
+  const client = useQueryClient();
+  // Counted in weeks, so that the dates follow another first day of the week.
+  const [weeksBack, setWeeksBack] = useState(1);
+  const from = addDays(week.weekStart, -7 * weeksBack);
   const [leftOut, setLeftOut] = useState<number[]>([]);
   const preview = useQuery(queries.copyPreview(from, week.weekStart));
   const request = preview.data && toCopyRequest(preview.data, leftOut);
@@ -46,8 +48,8 @@ function CopyForm({ open, week, save, start, onCancel, onDone }: {
   // A preview that is loading again can have old versions, which the server refuses.
   const ready = open && count > 0 && !pending && !preview.isFetching;
 
-  function move(days: number) {
-    setFrom(addDays(from, days));
+  function move(weeks: number) {
+    setWeeksBack(weeksBack + weeks);
     setLeftOut([]);
     save.reset();
   }
@@ -58,6 +60,7 @@ function CopyForm({ open, week, save, start, onCancel, onDone }: {
 
   function reload() {
     void preview.refetch();
+    void client.invalidateQueries({ queryKey: ['planner'] });
     save.reset();
     // The button that was used goes away with the message.
     start.current?.focus();
@@ -67,11 +70,11 @@ function CopyForm({ open, week, save, start, onCancel, onDone }: {
     // The height does not follow the number of meals, so that the week buttons stay in place.
     <Form pending={pending} onSave={copy} className="flex h-136 min-h-0 flex-col">
       <div className="flex items-center justify-between gap-2 border-b border-line px-5 py-3">
-        <Button ref={start} aria-label="Earlier week" className="max-sm:px-3" disabled={pending} onClick={() => move(-7)}>
+        <Button ref={start} aria-label="Earlier week" className="max-sm:px-3" disabled={pending} onClick={() => move(1)}>
           <ChevronLeft aria-hidden="true" /><span className="max-sm:hidden">Earlier week</span>
         </Button>
-        <p role="status" className="text-center text-sm font-medium">{weekLabel(from)}</p>
-        <Button aria-label="Later week" className="max-sm:px-3" disabled={pending || from === latest} onClick={() => move(7)}>
+        <p role="status" className="text-center text-sm font-medium">{weekLabel(preview.data?.from ?? from)}</p>
+        <Button aria-label="Later week" className="max-sm:px-3" disabled={pending || weeksBack === 1} onClick={() => move(-1)}>
           <span className="max-sm:hidden">Later week</span><ChevronRight aria-hidden="true" />
         </Button>
       </div>

@@ -16,7 +16,9 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.jupiter.api.Tag
 import java.util.UUID
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import org.jetbrains.exposed.v1.core.eq
@@ -343,7 +345,7 @@ class PostgresIntegrationTest {
             val selected = database.query {
                 exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
                 val household = Households.select(Households.id).where { Households.name eq "Main household" }.single()[Households.id]
-                shoppingInputs(household, shoppingRange(null, null, calendar))
+                shoppingInputs(household, shoppingRange(null, null, calendar, DayOfWeek.MONDAY))
             }
             assertEquals(listOf(first, last), selected.batches.map { it.id })
             assertEquals(listOf(5L, 2L), selected.batches.map { it.plannedPortions })
@@ -1438,6 +1440,142 @@ class PostgresIntegrationTest {
         }
     }
 
+    @Test
+    fun `the first day of the week is shared by one household and an outdated save is refused`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val device = device(database, "Main household")
+            val partner = device(database, "Main household")
+            val other = device(database, "Other household")
+            for (each in listOf(device, partner, other)) assertEquals("MONDAY", each.weekStartsOn())
+
+            val saved = device.startWeek("SUNDAY", "MONDAY")
+            assertEquals(HttpStatusCode.OK, saved.status)
+            assertEquals("""{"weekStartsOn":"SUNDAY"}""", saved.bodyAsText())
+            assertEquals("SUNDAY", partner.weekStartsOn())
+            assertEquals("MONDAY", other.weekStartsOn())
+
+            val outdated = partner.startWeek("SATURDAY", "MONDAY")
+            assertEquals(HttpStatusCode.Conflict, outdated.status)
+            assertContains(outdated.bodyAsText(), "The first day of the week changed on another device")
+            assertEquals("SUNDAY", device.weekStartsOn())
+            val statuses = coroutineScope {
+                awaitAll(async { device.startWeek("TUESDAY", "SUNDAY").status }, async { partner.startWeek("FRIDAY", "SUNDAY").status })
+            }
+            assertEquals(setOf(HttpStatusCode.OK, HttpStatusCode.Conflict), statuses.toSet())
+
+            val current = device.weekStartsOn()
+            for (body in listOf("""{"weekStartsOn":"SOMEDAY","previous":"$current"}""", """{"weekStartsOn":"MONDAY"}""")) {
+                assertEquals(HttpStatusCode.BadRequest, device.send(HttpMethod.Put, "/api/household/settings", body).status)
+            }
+            assertEquals(HttpStatusCode.Unauthorized, client.get("/api/household/settings").status)
+            val forged = client.put("/api/household/settings") {
+                writeHeaders(origin, device.cookie, "wrong")
+                setBody("""{"weekStartsOn":"MONDAY","previous":"$current"}""")
+            }
+            assertEquals(HttpStatusCode.Forbidden, forged.status)
+            assertEquals(current, partner.weekStartsOn())
+        }
+    }
+
+    @Test
+    fun `the planner the cooking schedule and the shopping list start on the day of their household`() = withHouseholds { database ->
+        testApplication {
+            val calendar = PlannerCalendar(clock = Clock.fixed(Instant.parse("2027-01-03T10:00:00Z"), ZoneOffset.UTC))
+            application { module(database, WebAccess(origin), calendar) }
+            val device = device(database, "Main household")
+            val other = device(database, "Other household")
+            assertEquals(HttpStatusCode.OK, device.startWeek("SUNDAY", "MONDAY").status)
+
+            for ((each, start, end) in listOf(Triple(device, "2027-01-03", "2027-01-09"), Triple(other, "2026-12-28", "2027-01-03"))) {
+                for (path in listOf("planner", "batches")) {
+                    val current = each.get("/api/$path").jsonObject()
+                    assertEquals(start, current.text("weekStart"))
+                    assertEquals("2027-01-03", current.text("today"))
+                    assertEquals(start, each.get("/api/$path?week=$end").jsonObject().text("weekStart"))
+                }
+                val list = each.get("/api/shopping").jsonObject()
+                assertEquals(start to end, list.text("start") to list.text("end"))
+            }
+
+            // The Sunday belongs to the new week, and the Saturday before it does not.
+            val pasta = device.recipe("Pasta")
+            val diner = device.member("Lou")
+            for (date in listOf("2027-01-02", "2027-01-03", "2027-01-09", "2027-01-10")) {
+                device.meal(MealDraft(date, MealSlot.DINNER, pasta, listOf(diner), newCookDate = date))
+            }
+            val expected = listOf("2027-01-03", "2027-01-09")
+            assertEquals(expected, device.week("2027-01-05").map { it.text("date") })
+            assertEquals(expected, device.batches("2027-01-05").map { it.text("cookDate") })
+        }
+    }
+
+    @Test
+    fun `a copied week keeps the weekday of each meal for every first day of the week`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val device = device(database, "Main household")
+            val pasta = device.recipe("Pasta")
+            val diner = device.member("Lou")
+            var previous = "MONDAY"
+            for ((index, day) in DayOfWeek.entries.withIndex()) {
+                if (day.name != previous) assertEquals(HttpStatusCode.OK, device.startWeek(day.name, previous).status)
+                previous = day.name
+                // Monday 7 January 2030 plus the offset is the first day. Four weeks separate the start days.
+                val start = LocalDate.of(2030, 1, 7).plusDays(index * 28L + index)
+                assertEquals(day, start.dayOfWeek)
+                val dates = List(7) { start.plusDays(it.toLong()) }
+                for (date in dates) {
+                    device.meal(MealDraft("$date", MealSlot.DINNER, pasta, listOf(diner), newCookDate = "${date.minusDays(1)}"))
+                }
+                // Any date of a week selects it.
+                val preview = device.preview("${start.plusDays(3)}", "${start.plusDays(13)}")
+                assertEquals("$start" to "${start.plusDays(7)}", preview.text("from") to preview.text("to"))
+                assertEquals(HttpStatusCode.Created, device.copy(preview).status)
+                val copies = device.week("${start.plusDays(7)}")
+                assertEquals(dates.map { "${it.plusDays(7)}" }, copies.map { it.text("date") })
+                assertEquals(dates.map { "${it.plusDays(6)}" }, copies.map { it.text("cookDate") })
+            }
+        }
+    }
+
+    @Test
+    fun `another first day of the week changes no meal batch or shopping list`() = withHouseholds { database ->
+        testApplication {
+            application { module(database, WebAccess(origin)) }
+            val device = device(database, "Main household")
+            val week = ShoppingWeek("2030-01-07", "2030-01-13")
+            val batch = device.planShopping("2030-01-13")
+            assertEquals(HttpStatusCode.OK, device.tick(week, device.line(week, "Pasta MASS")).status)
+            assertEquals(HttpStatusCode.Created, device.addItem(week, "Napkins").status)
+            suspend fun saved() = listOf(device.week("2030-01-13").toString(), device.batch(batch).toString(), device.shopping(week).toString())
+            val before = saved()
+            assertTrue(device.line(week, "Pasta MASS").flag("ticked"))
+
+            assertEquals(HttpStatusCode.OK, device.startWeek("SUNDAY", "MONDAY").status)
+            assertEquals(before, saved())
+            // The week from that Sunday has another list, which has none of these entries.
+            val next = ShoppingWeek("2030-01-13", "2030-01-19")
+            assertFalse(device.line(next, "Pasta MASS").flag("ticked"))
+            assertTrue(device.shopping(next).objects("items").isEmpty())
+        }
+    }
+
+    @Test
+    fun `an older household starts its week on Monday and the previous release can still add one`() = withSchema { source, migrate ->
+        migrate("11")
+        source.connection.use { connection ->
+            connection.createStatement().use { it.execute("INSERT INTO households (name) VALUES ('Older')") }
+            migrate("latest")
+            connection.createStatement().use { statement ->
+                statement.execute("INSERT INTO households (name) VALUES ('Newer')")
+                val rows = statement.executeQuery("SELECT name, week_starts_on FROM households ORDER BY id")
+                val days = buildList { while (rows.next()) add(rows.getString(1) to rows.getString(2)) }
+                assertEquals(listOf("Older" to "MONDAY", "Newer" to "MONDAY"), days)
+            }
+        }
+    }
+
     private fun JsonObject.uses() = Triple(text("name"), getValue("lastEaten").jsonPrimitive.contentOrNull, getValue("nextPlanned").jsonPrimitive.contentOrNull)
 
     private inner class Device(private val client: HttpClient, val cookie: String, private val csrf: String) {
@@ -1520,6 +1658,11 @@ class PostgresIntegrationTest {
         suspend fun week(date: String) = get("/api/planner?week=$date").jsonObject().objects("meals")
 
         suspend fun batches(date: String) = get("/api/batches?week=$date").jsonObject().objects("batches")
+
+        suspend fun weekStartsOn() = get("/api/household/settings").jsonObject().text("weekStartsOn")
+
+        suspend fun startWeek(day: String, previous: String) =
+            send(HttpMethod.Put, "/api/household/settings", """{"weekStartsOn":"$day","previous":"$previous"}""")
 
         suspend fun history() = get("/api/planner/recipes").jsonObject().objects("recipes")
 

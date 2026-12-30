@@ -5,7 +5,7 @@ This milestone implements step 5 of the [project scope](PROJECT_SCOPE.md). It is
 ## Which list an entry belongs to
 
 - One saved list exists for each household and date range. A different range is a different list, even when the two ranges overlap. An entry is therefore never counted in two lists. This confirms the identity proposed in the issue.
-- The default list is the saved list of the current Monday through Sunday. Opening the same dates through a custom range shows the same entries.
+- The default list is the saved list of the current week. This is Monday through Sunday by default, and the [household can choose another first day](PROJECT_SCOPE.md#first-day-of-the-week). Opening the same dates through a custom range shows the same entries.
 - Within a list, an entry belongs to an ingredient and its measurement family. A count and a weight of the same ingredient have separate entries.
 - The backend creates the saved list with its first entry. Reading a list never writes.
 - Only the entries are stored. The required quantities still come from the current plan on each request.

@@ -46,11 +46,14 @@ export function addDays(value: string, days: number) {
   return date.toISOString().split('T')[0];
 }
 
-/** The first day of the week that contains a date, or undefined when the text is not a date. */
-export function mondayOf(value: string) {
+/**
+ * The first day of the week that contains a date, or undefined when the text is not a date. `knownStart` is the start of any
+ * week that the server returned. Its weekday is the first day of the week of the household.
+ */
+export function weekStartOf(value: string, knownStart: string) {
   const date = civilDate(value);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(date.getTime()) || addDays(value, 0) !== value) return undefined;
-  return addDays(value, -((date.getUTCDay() + 6) % 7));
+  return addDays(value, -((date.getUTCDay() - civilDate(knownStart).getUTCDay() + 7) % 7));
 }
 
 export function weekDates(start: string) {
@@ -69,9 +72,9 @@ export function weekRoute(date: string) {
   return `planner/${date}`;
 }
 
-/** The weeks in which the batches of these meals are cooked. */
-export function cookingWeeks(meals: MealAssignment[]) {
-  const weeks = meals.flatMap((meal) => meal.batchId !== null && meal.cookDate !== null ? mondayOf(meal.cookDate) ?? [] : []);
+/** The weeks in which the batches of the meals of a week are cooked. */
+export function cookingWeeks({ weekStart, meals }: Pick<PlannedWeek, 'weekStart' | 'meals'>) {
+  const weeks = meals.flatMap((meal) => meal.batchId !== null && meal.cookDate !== null ? weekStartOf(meal.cookDate, weekStart) ?? [] : []);
   return [...new Set(weeks)];
 }
 

@@ -3,13 +3,13 @@ import { ArrowDown, Copy, Moon, Pencil, Plus, Sun } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Loaded } from '../components/Loaded';
 import { Button, Fault, Status } from '../components/ui';
-import { WeekHeading } from '../components/WeekHeading';
+import { useWeekStart, WeekHeading } from '../components/WeekHeading';
 import { queries } from '../data';
 import { errorMessage } from '../scripts/api';
 import { cookingRoute, mealWarnings, portionLabel, type Batch } from '../scripts/batch-model';
 import { mealCount } from '../scripts/copy-model';
 import {
-  cookingWeeks, dayLabel, mealSlots, mondayOf, weekDates, weekRoute, type MealAssignment, type MealSlot, type PlannedWeek,
+  cookingWeeks, dayLabel, mealSlots, weekDates, weekRoute, type MealAssignment, type MealSlot, type PlannedWeek,
 } from '../scripts/planner-model';
 import { CopyWeekDialog } from './CopyWeekDialog';
 import { addMealId, editMealId, MealDialog, type OpenedMeal } from './MealDialog';
@@ -17,9 +17,9 @@ import { addMealId, editMealId, MealDialog, type OpenedMeal } from './MealDialog
 export function Planner({ week: date }: { week?: string }) {
   const week = useQuery(queries.planner(date));
   // A meal does not say whether its batch is short. Load only the weeks in which these batches are cooked.
-  const cooking = useQueries({ queries: cookingWeeks(week.data?.meals ?? []).map((monday) => queries.cooking(monday)) });
+  const cooking = useQueries({ queries: (week.data ? cookingWeeks(week.data) : []).map((first) => queries.cooking(first)) });
   const failed = cooking.filter((query) => query.isError);
-  const start = week.data?.weekStart ?? (date && mondayOf(date));
+  const start = useWeekStart(date, week.data?.weekStart);
   return (
     <section aria-labelledby="planner-heading" className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <WeekHeading id="planner-heading" title="Weekly plan" navigation="Week navigation" start={start} route={weekRoute} home="planner" />
@@ -29,7 +29,8 @@ export function Planner({ week: date }: { week?: string }) {
           retrying={failed.some((query) => query.isFetching)} onRetry={() => failed.forEach((query) => void query.refetch())}
         />
       )}
-      <Loaded query={week}>{(data) => <Week key={data.weekStart} week={data} batches={cooking.flatMap((query) => query.data?.batches ?? [])} />}</Loaded>
+      {/* The key is the date of the address, because another first day of the week must not close an open form. */}
+      <Loaded query={week}>{(data) => <Week key={date ?? 'current'} week={data} batches={cooking.flatMap((query) => query.data?.batches ?? [])} />}</Loaded>
     </section>
   );
 }

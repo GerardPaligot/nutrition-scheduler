@@ -1,8 +1,19 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { addDays, weekLabel } from '../scripts/planner-model';
+import { useState } from 'react';
+import { addDays, weekLabel, weekStartOf } from '../scripts/planner-model';
 import { LinkButton } from './ui';
 
-/** `start` is undefined until the server says which week is the current one. */
+/**
+ * The start of the week on screen. While the server has not answered for a date, it follows the last week that it returned,
+ * and it is undefined when there is none.
+ */
+export function useWeekStart(date?: string, loaded?: string) {
+  const [known, setKnown] = useState(loaded);
+  if (loaded && loaded !== known) setKnown(loaded);
+  return loaded ?? (date && known ? weekStartOf(date, known) : undefined);
+}
+
+/** `start` is undefined until the server says which week a date is in. */
 export function WeekHeading({ id, title, navigation, start, route, home }:
   { id: string; title: string; navigation: string; start?: string; route(date: string): string; home: string }) {
   const previous = start && addDays(start, -7);

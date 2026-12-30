@@ -2,6 +2,7 @@ package nutrition
 
 import io.ktor.http.HttpStatusCode
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -28,12 +29,19 @@ class ShoppingTest {
     @Test
     fun `default range uses the household calendar and supports inclusive one-day ranges`() {
         val calendar = PlannerCalendar(clock = Clock.fixed(Instant.parse("2026-11-29T23:30:00Z"), ZoneOffset.UTC))
-        assertEquals(ShoppingRange(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 6)), shoppingRange(null, null, calendar))
+        assertEquals(ShoppingRange(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 6)), shoppingRange(null, null, calendar, DayOfWeek.MONDAY))
         val day = LocalDate.of(2027, 2, 2)
-        assertEquals(ShoppingRange(day, day), shoppingRange(day.toString(), day.toString(), calendar))
+        assertEquals(ShoppingRange(day, day), shoppingRange(day.toString(), day.toString(), calendar, DayOfWeek.MONDAY))
         for ((start, end) in listOf("2027-02-02" to null, null to "2027-01-01", "2027-02-02" to "2027-02-01")) {
-            assertEquals(HttpStatusCode.BadRequest, assertFailsWith<ApiError> { shoppingRange(start, end, calendar) }.status)
+            assertEquals(HttpStatusCode.BadRequest, assertFailsWith<ApiError> { shoppingRange(start, end, calendar, DayOfWeek.MONDAY) }.status)
         }
+    }
+
+    @Test
+    fun `the default range starts on the first day of the household week`() {
+        val calendar = PlannerCalendar(clock = Clock.fixed(Instant.parse("2027-01-03T10:00:00Z"), ZoneOffset.UTC))
+        assertEquals(ShoppingRange(LocalDate.of(2027, 1, 3), LocalDate.of(2027, 1, 9)), shoppingRange(null, null, calendar, DayOfWeek.SUNDAY))
+        assertEquals(ShoppingRange(LocalDate.of(2026, 12, 28), LocalDate.of(2027, 1, 3)), shoppingRange(null, null, calendar, DayOfWeek.MONDAY))
     }
 
     @Test

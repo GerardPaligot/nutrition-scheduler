@@ -6,12 +6,12 @@ import { Choice, Form, TextInput } from '../components/fields';
 import { Loaded } from '../components/Loaded';
 import { Button, Empty, Message, Panel, Status } from '../components/ui';
 import { queries, useSave, useSession } from '../data';
-import { errorMessage, isOutdated, type HouseholdMember, type MemberRole, type PairedDevice, type PairingKey } from '../scripts/api';
+import { errorMessage, isOutdated, type HouseholdMember, type HouseholdSettings, type MemberRole, type PairedDevice, type PairingKey, type Weekday } from '../scripts/api';
 import { useDraft } from '../useDraft';
 
 export function Household() {
   const { managesDevices } = useSession();
-  return <><Members />{managesDevices && <Devices />}</>;
+  return <><Members /><Week />{managesDevices && <Devices />}</>;
 }
 
 const roles: { value: MemberRole; label: string }[] = [{ value: 'ADULT', label: 'Adult' }, { value: 'CHILD', label: 'Child' }];
@@ -80,6 +80,64 @@ function Members() {
         </div>
       </Form>
     </Panel>
+  );
+}
+
+const weekdays: { value: Weekday; label: string }[] = [
+  { value: 'MONDAY', label: 'Monday' }, { value: 'TUESDAY', label: 'Tuesday' }, { value: 'WEDNESDAY', label: 'Wednesday' },
+  { value: 'THURSDAY', label: 'Thursday' }, { value: 'FRIDAY', label: 'Friday' }, { value: 'SATURDAY', label: 'Saturday' },
+  { value: 'SUNDAY', label: 'Sunday' },
+];
+
+function Week() {
+  const settings = useQuery(queries.settings);
+  return (
+    <Panel title="Week">
+      <Loaded query={settings}>{(saved) => (
+        <WeekForm saved={saved} onReload={async () => (await settings.refetch()).isSuccess} />
+      )}</Loaded>
+    </Panel>
+  );
+}
+
+/** `onReload` says whether the latest setting was loaded. */
+function WeekForm({ saved: { weekStartsOn }, onReload }: { saved: HouseholdSettings; onReload(): Promise<boolean> }) {
+  const draft = useDraft({ weekStartsOn, previous: weekStartsOn });
+  const choice = useRef<HTMLButtonElement>(null);
+  const save = useSave<HouseholdSettings>('settings', (saved, client) => {
+    client.setQueryData(queries.settings.queryKey, saved);
+    // The other screens must not show an earlier week again before the server answers.
+    client.removeQueries({ predicate: ({ queryKey }) => ['planner', 'cooking', 'shopping'].includes(String(queryKey[0])) });
+  });
+
+  async function reload() {
+    if (!await onReload()) return;
+    draft.reset();
+    save.reset();
+    choice.current?.focus();
+  }
+
+  return (
+    <Form
+      pending={save.isPending} className="grid gap-3 p-4"
+      onSave={() => save.mutate({ path: '/household/settings', method: 'PUT', body: draft.value }, { onSuccess: draft.reset })}
+    >
+      <Message role="status">{save.isError && errorMessage(save.error)}</Message>
+      <div className="grid items-end gap-3 sm:grid-cols-[14rem_auto] sm:justify-start">
+        <Choice
+          label="Week starts on" options={weekdays} value={draft.value.weekStartsOn} triggerRef={choice}
+          onChange={(day) => draft.change(() => ({ weekStartsOn: day as Weekday }))}
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" look="primary" disabled={save.isPending}>Save setting</Button>
+          {isOutdated(save.error) && <Button disabled={save.isPending} onClick={() => void reload()}>Reload setting</Button>}
+        </div>
+      </div>
+      <p className="text-sm text-muted">
+        This applies to all devices and moves no meal or batch. The shopping list of this week then covers other dates, so it is a
+        different list, without the ticks, added items, and amounts at home of the earlier one. To open the earlier list, choose its dates.
+      </p>
+    </Form>
   );
 }
 

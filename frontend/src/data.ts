@@ -2,12 +2,12 @@ import {
   MutationCache, QueryCache, QueryClient, queryOptions, useMutation, useQueryClient,
 } from '@tanstack/react-query';
 import { createContext, useContext } from 'react';
-import { api, ApiError, type HouseholdMember, type PairedDevice, type Session } from './scripts/api';
+import { api, ApiError, type HouseholdMember, type HouseholdSettings, type PairedDevice, type Session } from './scripts/api';
 import type { Batch, CookingWeek } from './scripts/batch-model';
 import type { CookingGuide } from './scripts/cooking-model';
 import type { CopyPreview } from './scripts/copy-model';
 import type { RecipeHistory } from './scripts/history-model';
-import { mondayOf, type PlannedWeek } from './scripts/planner-model';
+import { weekDates, type PlannedWeek } from './scripts/planner-model';
 import type { Recipe, RecipeSummary } from './scripts/recipe-model';
 import { shoppingEndpoint, type ShoppingList } from './scripts/shopping-model';
 
@@ -24,13 +24,18 @@ export function createHouseholdClient(onUnpaired: (message: string) => void) {
   });
 }
 
-const weekKey = (date?: string) => (date && mondayOf(date)) || date || 'current';
+/** The date of the address, never a calculated start. Another first day of the week then updates the answer under the same key. */
+const weekKey = (date?: string) => date || 'current';
+/** Another date of the week on screen keeps that week until the server answers. */
+const sameWeek = (date?: string) => <Week extends { weekStart: string }>(shown?: Week) =>
+  shown && date && weekDates(shown.weekStart).includes(date) ? shown : undefined;
 const weekPath = (path: string, date?: string) => date ? `${path}?week=${encodeURIComponent(date)}` : path;
 
 export const queries = {
   planner: (date?: string) => queryOptions({
     queryKey: ['planner', weekKey(date)],
     queryFn: () => api<PlannedWeek>(weekPath('/planner', date)),
+    placeholderData: sameWeek(date),
   }),
   // An earlier preview has old versions, so it must not show again before the server answers.
   copyPreview: (from: string, to: string) => queryOptions({
@@ -41,6 +46,7 @@ export const queries = {
   cooking: (date?: string) => queryOptions({
     queryKey: ['cooking', weekKey(date)],
     queryFn: () => api<CookingWeek>(weekPath('/batches', date)),
+    placeholderData: sameWeek(date),
   }),
   batch: (id: string) => queryOptions({
     queryKey: ['batch', id], queryFn: () => api<Batch>(`/batches/${encodeURIComponent(id)}`), gcTime: 0,
@@ -57,6 +63,7 @@ export const queries = {
   recipe: (id: string) => queryOptions({ queryKey: ['recipe', id], queryFn: () => api<Recipe>(`/recipes/${id}`) }),
   ingredients: queryOptions({ queryKey: ['ingredients'], queryFn: () => api<string[]>('/ingredients') }),
   members: queryOptions({ queryKey: ['members'], queryFn: () => api<HouseholdMember[]>('/members') }),
+  settings: queryOptions({ queryKey: ['settings'], queryFn: () => api<HouseholdSettings>('/household/settings') }),
   devices: queryOptions({ queryKey: ['devices'], queryFn: () => api<PairedDevice[]>('/devices') }),
 };
 
@@ -78,6 +85,7 @@ interface Write { path: string; method: 'POST' | 'PUT' | 'DELETE'; body?: unknow
 const affected = {
   member: ['members'],
   device: ['devices'],
+  settings: ['settings'],
   recipe: ['recipe'],
   meal: ['planner', 'cooking'],
   batch: ['cooking'],

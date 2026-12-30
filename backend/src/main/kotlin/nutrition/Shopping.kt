@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.javatime.date
 import org.jetbrains.exposed.v1.jdbc.*
+import java.time.DayOfWeek
 import java.time.LocalDate
 
 internal object ShoppingLists : Table("shopping_lists") {
@@ -44,10 +45,10 @@ private object ShoppingListTicks : Table("shopping_list_ticks") {
 
 internal data class ShoppingRange(val start: LocalDate, val end: LocalDate)
 
-internal fun shoppingRange(start: String?, end: String?, calendar: PlannerCalendar): ShoppingRange {
+internal fun shoppingRange(start: String?, end: String?, calendar: PlannerCalendar, firstDay: DayOfWeek): ShoppingRange {
     if (start == null && end == null) {
-        val monday = calendar.weekStart(null, calendar.today())
-        return ShoppingRange(monday, monday.plusDays(6))
+        val first = calendar.weekStart(null, calendar.today(), firstDay)
+        return ShoppingRange(first, first.plusDays(6))
     }
     if (start.isNullOrBlank() || end.isNullOrBlank()) invalid("Enter a start and end date for the shopping list.")
     val first = mealDate(start)
@@ -243,7 +244,8 @@ private suspend fun Database.saveTick(
 internal fun Route.shoppingRoutes(database: Database, web: WebAccess, calendar: PlannerCalendar) {
     get("/shopping") {
         val access = call.requireHousehold(database, web)
-        val range = shoppingRange(call.request.queryParameters["start"], call.request.queryParameters["end"], calendar)
+        val range = shoppingRange(call.request.queryParameters["start"], call.request.queryParameters["end"], calendar,
+            access.weekStartsOn)
         val list = database.query {
             exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             val inputs = shoppingInputs(access.householdId, range)
@@ -258,7 +260,7 @@ internal fun Route.shoppingRoutes(database: Database, web: WebAccess, calendar: 
     put("/shopping/at-home") {
         val access = call.requireHousehold(database, web, write = true)
         val input = call.receive<AtHomeDraft>()
-        val range = shoppingRange(input.start, input.end, calendar)
+        val range = shoppingRange(input.start, input.end, calendar, access.weekStartsOn)
         val quantity = input.atHome?.let { atHomeQuantity(it, input.family) }
         call.respond(database.saveAtHome(access.householdId, range, IngredientKey(input.ingredientId, input.family), input.version) { _, _ -> quantity })
     }
@@ -266,7 +268,7 @@ internal fun Route.shoppingRoutes(database: Database, web: WebAccess, calendar: 
     post("/shopping/have-enough") {
         val access = call.requireHousehold(database, web, write = true)
         val input = call.receive<HaveEnoughDraft>()
-        val range = shoppingRange(input.start, input.end, calendar)
+        val range = shoppingRange(input.start, input.end, calendar, access.weekStartsOn)
         val saved = database.saveAtHome(access.householdId, range, IngredientKey(input.ingredientId, input.family), input.version) { line, total ->
             if (input.required != line.required) {
                 throw ApiError(HttpStatusCode.Conflict, "The required quantity changed. Reload the list.")
@@ -279,7 +281,7 @@ internal fun Route.shoppingRoutes(database: Database, web: WebAccess, calendar: 
     put("/shopping/tick") {
         val access = call.requireHousehold(database, web, write = true)
         val input = call.receive<TickDraft>()
-        val range = shoppingRange(input.start, input.end, calendar)
+        val range = shoppingRange(input.start, input.end, calendar, access.weekStartsOn)
         call.respond(database.saveTick(access.householdId, range, IngredientKey(input.ingredientId, input.family), input.ticked, input.toBuy))
     }
 }
