@@ -74,7 +74,7 @@ The interface is a single page built with React, Base UI, Tailwind CSS, and TanS
 | [`styles.css`](../../frontend/src/styles.css) | Colors of both themes as CSS variables, and the names that Tailwind uses for them. |
 | [`components/`](../../frontend/src/components/) | Shared building blocks: actions, panels, status labels, messages, fields, the dialog frame, and removal questions. |
 | [`screens/`](../../frontend/src/screens/) | One file per screen, and one for each dialog of the planner and the shopping list. |
-| [`scripts/api.ts`](../../frontend/src/scripts/api.ts) | `fetch` wrapper that sends the CSRF token and turns error responses into `ApiError`. It also defines the session, device, and member types. |
+| [`scripts/api.ts`](../../frontend/src/scripts/api.ts) | `fetch` wrapper that sends the CSRF token and turns error responses into `ApiError`. It also defines the session, device, member, and household settings types. |
 | [`scripts/*-model.ts`](../../frontend/src/scripts/) | API types and pure functions. |
 
 The **model modules** do not use React or the DOM, and they do not call the API. Each one has a Vitest file beside it. Put logic that does not need the page in a model module. The Playwright tests in [`frontend/tests/`](../../frontend/tests/) cover the components.

@@ -205,3 +205,30 @@ test('open forms and warnings survive when another device changes the start of t
   await expect(page.getByRole('region', { name: 'Sunday, Jun 26', exact: true }).getByRole('listitem').filter({ hasText: recipe.name }))
     .toContainText('Batch · Saturday, Jun 25');
 });
+
+test('a refused copy shows and copies the new week after the meals are loaded again', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { write, tag } = await apiSession(page, baseURL!);
+  const member = await write('POST', '/members', { name: `Refused copy diner ${tag}`, role: 'ADULT' });
+  const recipe = await write('POST', '/recipes', {
+    name: `Refused copy stew ${tag}`, basePortions: 4, ingredients: [{ name: `Refused copy beans ${tag}`, quantity: '4', unit: 'COUNT' }],
+  });
+  await write('POST', '/planner/meals', { date: '2033-07-17', slot: 'DINNER', recipeId: recipe.id, dinerIds: [member.id] });
+  await page.goto('/#planner/2033-07-24');
+  await page.getByRole('button', { name: 'Copy an earlier week' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Copy an earlier week' });
+  await expect(dialog.getByText('Jul 11 – 17, 2033')).toBeVisible();
+
+  // The page does not know the new setting yet. For the server, the Sunday of the meal is no longer in the week to copy.
+  await startWeek(page, write, 'SUNDAY');
+  const copy = dialog.getByRole('button', { name: /^Copy \d+ meal/ });
+  await copy.click();
+  await expect(dialog.getByRole('alert')).toContainText('The earlier week changed.');
+
+  await dialog.getByRole('button', { name: 'Reload meals' }).click();
+  await expect(dialog.getByText('Jul 17 – 23, 2033')).toBeVisible();
+  await expect(dialog.getByRole('region', { name: 'Sunday, Jul 24 · Dinner' }).getByRole('checkbox', { name: recipe.name })).toBeChecked();
+  await copy.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Sunday, Jul 24', exact: true }).getByRole('listitem').filter({ hasText: recipe.name })).toBeVisible();
+});
