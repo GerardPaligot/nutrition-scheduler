@@ -38,11 +38,16 @@ export interface AddedItem {
 
 export type ListEntry = ShoppingLine | AddedItem;
 
+/** Names an entry in the order. All the lines of one ingredient have the same key, so that they move as one. */
+export interface EntryKey { kind: 'INGREDIENT' | 'ITEM'; id: number }
+
 export interface ShoppingList extends ShoppingRange {
   ingredients: ShoppingLine[];
   items: AddedItem[];
   /** Every group that the list can show, in order. A form also suggests these names. */
   sections: string[];
+  /** Only entries of this list, in order. The entries in neither part are between the two, in alphabetical order. */
+  order: { version: number; entries: EntryKey[]; atEnd: EntryKey[] };
   batches: { id: number; name: string; cookDate: string; plannedPortions: number; shortage: number }[];
   unbatchedMeals: { date: string; slot: MealSlot; recipeName: string }[];
 }
@@ -58,13 +63,56 @@ export function itemLabel({ name, amount }: AddedItem) {
 
 export const isIngredient = (entry: ListEntry): entry is ShoppingLine => 'ingredientId' in entry;
 
+const entryKey = (entry: ListEntry): EntryKey => isIngredient(entry) ? { kind: 'INGREDIENT', id: entry.ingredientId } : { kind: 'ITEM', id: entry.id };
+const entryId = ({ kind, id }: EntryKey) => `${kind}-${id}`;
+
 /** The groups that have something to buy, in the order of `sections`. A saved entry can be in a newer group, which is last until the refresh ends. */
-export function sectionGroups({ ingredients, items, sections }: Pick<ShoppingList, 'ingredients' | 'items' | 'sections'>) {
+export function sectionGroups({ ingredients, items, sections, order }: Pick<ShoppingList, 'ingredients' | 'items' | 'sections' | 'order'>) {
+  const unplaced = order.entries.length;
+  const ranks = new Map([
+    ...order.entries.map((key, index) => [entryId(key), index] as const),
+    ...order.atEnd.map((key, index) => [entryId(key), unplaced + 1 + index] as const),
+  ]);
+  const rank = (entry: ListEntry) => ranks.get(entryId(entryKey(entry))) ?? unplaced;
   const groups = new Map<string, ListEntry[]>(sections.map((name) => [name, []]));
   for (const entry of [...ingredients, ...items]) groups.set(entry.group, [...groups.get(entry.group) ?? [], entry]);
   return [...groups]
     .filter(([, entries]) => entries.length > 0)
-    .map(([group, entries]) => ({ group, entries: entries.sort((a, b) => a.name.localeCompare(b.name)) }));
+    .map(([group, entries]) => ({ group, entries: entries.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)) }));
+}
+
+/** One row of the dialog that orders the list. `sent` names the row in a request. */
+export interface OrderRow { id: string; label: string; sent: string | EntryKey }
+
+export function groupRows(list: ShoppingList): OrderRow[] {
+  return sectionGroups(list).map(({ group }) => ({ id: group, label: group, sent: group }));
+}
+
+/** An ingredient with several lines has one row. */
+export function entryRows(list: ShoppingList, group: string): OrderRow[] {
+  const rows = new Map<string, OrderRow>();
+  for (const entry of sectionGroups(list).find((shown) => shown.group === group)?.entries ?? []) {
+    const sent = entryKey(entry);
+    rows.set(entryId(sent), { id: entryId(sent), label: isIngredient(entry) ? entry.name : itemLabel(entry), sent });
+  }
+  return [...rows.values()];
+}
+
+/** `to` is the index of the row after it was taken out. */
+export function moveRow(rows: OrderRow[], from: number, to: number) {
+  const others = rows.toSpliced(from, 1);
+  return others.toSpliced(to, 0, rows[from]);
+}
+
+/** The rows in the order of `ids`. A row that is not in `ids` goes last. */
+export function arranged(rows: OrderRow[], ids: string[]) {
+  const place = ({ id }: OrderRow) => ids.includes(id) ? ids.indexOf(id) : ids.length;
+  return rows.toSorted((a, b) => place(a) - place(b));
+}
+
+/** Where a row lands when it is dropped at `y`. `middles` has the vertical middle of each other row. */
+export function dropIndex(middles: number[], y: number) {
+  return middles.filter((middle) => middle < y).length;
 }
 
 const sameEntry = (a: ListEntry, b: ListEntry) => isIngredient(a)

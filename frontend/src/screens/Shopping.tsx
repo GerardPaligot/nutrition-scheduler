@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, RefreshCw } from 'lucide-react';
+import { ArrowUpDown, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { CheckInput, Choice, DateInput, Form, TextInput } from '../components/fields';
@@ -17,6 +17,7 @@ import {
 } from '../scripts/shopping-model';
 import { useDraft, type Draft } from '../useDraft';
 import { addItemId, editItemId, ItemDialog, type OpenedItem } from './ItemDialog';
+import { OrderDialog, orderButtonId } from './OrderDialog';
 import { sectionButtonId, SectionDialog, type OpenedSection } from './SectionDialog';
 
 export function Shopping({ path }: { path: string }) {
@@ -65,13 +66,22 @@ function Results({ list }: { list: ShoppingList }) {
   const forms = useDraft(noForms);
   const [item, setItem] = useState<OpenedItem & { open: boolean }>();
   const [section, setSection] = useState<OpenedSection & { open: boolean }>();
+  const [ordering, setOrdering] = useState(false);
   const editItem = (edited?: AddedItem) => setItem((previous) => ({ open: true, opening: (previous?.opening ?? 0) + 1, item: edited }));
   const editSection = (line: ShoppingLine) => setSection((previous) => ({ open: true, opening: (previous?.opening ?? 0) + 1, line }));
   const groups = sectionGroups(list);
   const notes = list.batches.length > 0 || list.unbatchedMeals.length > 0;
   return (
     <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${notes ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
-      <Panel title="Items to buy" actions={<Button id={addItemId} onClick={() => editItem()}><Plus aria-hidden="true" />Add item</Button>}>
+      <Panel
+        title="Items to buy"
+        actions={(
+          <div className="flex flex-wrap gap-2">
+            {groups.length > 0 && <Button id={orderButtonId} onClick={() => setOrdering(true)}><ArrowUpDown aria-hidden="true" />Order</Button>}
+            <Button id={addItemId} onClick={() => editItem()}><Plus aria-hidden="true" />Add item</Button>
+          </div>
+        )}
+      >
         {groups.length === 0 && <Empty>No ingredients required for this date range.</Empty>}
         {groups.map(({ group, entries }) => (
           <SectionGroup key={group} title={group}>
@@ -81,6 +91,7 @@ function Results({ list }: { list: ShoppingList }) {
           </SectionGroup>
         ))}
       </Panel>
+      <OrderDialog open={ordering} list={list} onClose={() => setOrdering(false)} />
       {item && <ItemDialog open={item.open} opened={item} list={list} onClose={() => setItem({ ...item, open: false })} />}
       {section && <SectionDialog open={section.open} opened={section} list={list} onClose={() => setSection({ ...section, open: false })} />}
       {notes && (
