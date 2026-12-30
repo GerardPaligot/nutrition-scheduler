@@ -27,6 +27,7 @@ If a change matches several rows, run the checks from all of them. If you cannot
 
 | Job | Commands |
 | --- | --- |
+| `file-length` | A script in the workflow, which fails if a source or test file has more than 800 lines. Documents and generated files, such as `package-lock.json`, do not count. |
 | `backend` | `./gradlew build` and `./gradlew integrationTest`, with PostgreSQL 17 |
 | `frontend` | `npm ci`, `npm run check`, `npm test`, and `npm run build` |
 | `smoke` | `./ops/smoke.sh`, in Chromium |
@@ -115,7 +116,7 @@ For each new handler, guard, or special case, add a test that fails when you rem
 | What you want to test | Location | Notes |
 | --- | --- | --- |
 | Backend logic without a database | `backend/src/test/kotlin/nutrition/` | Add to the test file for that area, such as `PlannerTest.kt`. |
-| SQL, migrations, or API routes | `backend/src/test/kotlin/nutrition/` | Add to `PostgresIntegrationTest.kt`. A new class needs `@Tag("postgres")`, or `./gradlew test` runs it. |
+| SQL, migrations, or API routes | `backend/src/test/kotlin/nutrition/` | Add to the integration test file for that area, such as `ShoppingIntegrationTest.kt`. A new class must extend `PostgresIntegrationTest`, which has the shared helpers and the `postgres` tag. Without the tag, `./gradlew test` runs it. |
 | Frontend logic without a page | `frontend/src/**/*.test.ts` | Put the test beside the module that it tests. |
 | A user flow in the browser | `frontend/tests/*.spec.ts` | Files run in parallel against one shared household, so use names and dates that no other test uses. `recipe-history.spec.ts` plans meals from 800 days before today to 12 days after, so do not expect a week to stay empty if today can come near it. |
 

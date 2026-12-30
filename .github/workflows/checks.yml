@@ -14,6 +14,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  file-length:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Every file in Git counts, except documents and generated files.
+      - name: Check the length of source and test files
+        shell: bash
+        run: |
+          git ls-files -z -- . ':!*.md' ':!*.jar' ':!*package-lock.json' ':!backend/gradlew*' |
+            xargs -0 awk '
+              FNR == 801 {
+                print "::error file=" FILENAME "::" FILENAME " has more than 800 lines. Split it by feature into smaller files."
+                failed = 1
+              }
+              END { exit failed }
+            '
+
   backend:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
