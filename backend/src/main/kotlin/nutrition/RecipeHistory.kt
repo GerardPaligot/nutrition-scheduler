@@ -26,8 +26,7 @@ private fun mealDates(
             recipe?.let { it to checkNotNull(row[date]) }
         }.groupBy({ it.first }, { it.second })
 
-// Call from a repeatable-read transaction so edits cannot split the meal, batch, and recipe reads.
-private fun recipeHistory(household: Long, today: LocalDate): List<RecipeUse> {
+private fun Snapshot.recipeHistory(household: Long, today: LocalDate): List<RecipeUse> {
     val batches = currentRecipes(household, batchRecords(household))
     val eaten = mealDates(household, batches, MealAssignments.mealDate lessEq today, MealAssignments.mealDate.max())
     val planned = mealDates(household, batches, MealAssignments.mealDate greater today, MealAssignments.mealDate.min())
@@ -43,8 +42,7 @@ internal fun Route.recipeHistoryRoutes(database: Database, web: WebAccess, calen
     get("/planner/recipes") {
         val access = call.requireHousehold(database, web)
         val today = calendar.today()
-        val recipes = database.query {
-            exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        val recipes = database.snapshot {
             recipeHistory(access.householdId, today)
         }
         call.respond(RecipeHistory(today.toString(), recipes))

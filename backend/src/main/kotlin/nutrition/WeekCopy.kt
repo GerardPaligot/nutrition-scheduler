@@ -74,8 +74,7 @@ internal fun currentRecipes(household: Long, batches: Collection<BatchRecord>): 
     }.toMap()
 }
 
-// Call from a repeatable-read transaction so edits cannot split the meal, batch, and recipe reads.
-private fun copyableMeals(household: Long, weeks: CopyWeeks): List<CopyableMeal> {
+private fun Snapshot.copyableMeals(household: Long, weeks: CopyWeeks): List<CopyableMeal> {
     val days = ChronoUnit.DAYS.between(weeks.from, weeks.to)
     val meals = plannedMeals(household, weeks.from)
     val batches = batchRecords(household, CookingBatches.id inList meals.mapNotNull { it.batchId }.distinct()).associateBy { it.id }
@@ -90,7 +89,7 @@ private fun copyableMeals(household: Long, weeks: CopyWeeks): List<CopyableMeal>
     }
 }
 
-private fun copyMeals(household: Long, weeks: CopyWeeks, selected: Set<SelectedMeal>) {
+private fun Snapshot.copyMeals(household: Long, weeks: CopyWeeks, selected: Set<SelectedMeal>) {
     val meals = copyableMeals(household, weeks)
         .filter { it.recipeId != null && SelectedMeal(it.id, it.version, it.batch?.version) in selected }
     if (meals.size != selected.size) {
@@ -112,8 +111,7 @@ internal fun Route.weekCopyRoutes(database: Database, web: WebAccess, calendar: 
         val access = call.requireHousehold(database, web)
         val weeks = copyWeeks(call.request.queryParameters["from"], call.request.queryParameters["to"], calendar,
             access.weekStartsOn)
-        val preview = database.query {
-            exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        val preview = database.snapshot {
             WeekCopyPreview(weeks.from.toString(), weeks.to.toString(), copyableMeals(access.householdId, weeks),
                 plannedMeals(access.householdId, weeks.to))
         }
@@ -125,8 +123,7 @@ internal fun Route.weekCopyRoutes(database: Database, web: WebAccess, calendar: 
         val input = call.receive<WeekCopyDraft>()
         val weeks = copyWeeks(input.from, input.to, calendar, access.weekStartsOn)
         if (input.meals.isEmpty()) invalid("Select at least one meal to copy.")
-        val saved = database.query {
-            exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        val saved = database.snapshot {
             copyMeals(access.householdId, weeks, input.meals.toSet())
             plannedMeals(access.householdId, weeks.to)
         }
