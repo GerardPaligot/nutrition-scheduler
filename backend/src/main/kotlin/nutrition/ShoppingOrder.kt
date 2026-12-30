@@ -86,7 +86,13 @@ private fun ResultRow.entryKey(): EntryKey = this[ShoppingEntryOrder.ingredientI
 internal fun listOrder(household: Long, lines: List<ShoppingLine>, items: List<AddedItem>): ListOrder {
     val groups = lines.associate { EntryKey(EntryKind.INGREDIENT, it.ingredientId) to catalogKey(it.group) } +
         items.associate { EntryKey(EntryKind.ITEM, it.id) to catalogKey(it.group) }
-    val (atEnd, entries) = ShoppingEntryOrder.selectAll().where { ShoppingEntryOrder.householdId eq household }
+    // The rows of earlier lists stay, so read only those of this list.
+    val (atEnd, entries) = ShoppingEntryOrder.selectAll()
+        .where {
+            (ShoppingEntryOrder.householdId eq household) and
+                ((ShoppingEntryOrder.ingredientId inList lines.map { it.ingredientId }.distinct()) or
+                    (ShoppingEntryOrder.itemId inList items.map { it.id }))
+        }
         .orderBy(ShoppingEntryOrder.groupKey to SortOrder.ASC, ShoppingEntryOrder.position to SortOrder.ASC)
         .filter { groups[it.entryKey()] == it[ShoppingEntryOrder.groupKey] }
         .partition { it[ShoppingEntryOrder.atEnd] }

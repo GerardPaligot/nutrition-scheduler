@@ -12,8 +12,20 @@ import { arranged, dropIndex, entryRows, groupRows, moveRow, type ShoppingList }
 
 export const orderButtonId = 'order-list';
 
+/** A change that the list does not show yet. */
+interface Attempt {
+  /** The version that the change replaces. A newer list drops the attempt. */
+  version: number;
+  /** The IDs of the rows after a move. */
+  ids: string[];
+  /** The change is saved, but the refresh after it failed. */
+  notLoaded: boolean;
+}
+
 export function OrderDialog({ open, list, onClose }: { open: boolean; list: ShoppingList; onClose(): void }) {
   const save = useSave('shopping');
+  // Here, because a saved change without a refreshed list must still show when the dialog opens again.
+  const [attempt, setAttempt] = useState<Attempt>();
 
   function close() {
     save.reset();
@@ -25,7 +37,7 @@ export function OrderDialog({ open, list, onClose }: { open: boolean; list: Shop
       open={open} title="Order the list" pending={save.isPending} onClose={close}
       finalFocus={() => document.getElementById(orderButtonId)}
     >
-      <OrderRows {...{ open, list, save }} onClose={close} />
+      <OrderRows {...{ open, list, save, attempt, setAttempt }} onClose={close} />
     </Popup>
   );
 }
@@ -36,13 +48,12 @@ const scrollStep = 8;
 /** A press on the handle that moves less than this is not a drag. */
 const dragStart = 4;
 
-function OrderRows({ open, list, save, onClose }: {
-  open: boolean; list: ShoppingList; save: ReturnType<typeof useSave>; onClose(): void;
+function OrderRows({ open, list, save, attempt, setAttempt, onClose }: {
+  open: boolean; list: ShoppingList; save: ReturnType<typeof useSave>;
+  attempt?: Attempt; setAttempt(attempt?: Attempt): void; onClose(): void;
 }) {
   const client = useQueryClient();
   const [chosen, setChosen] = useState('');
-  /** The IDs of the rows after the move that is being saved. */
-  const [attempt, setAttempt] = useState<string[]>();
   const [announced, setAnnounced] = useState('');
   /** `to` is where the row would land, once the pointer has moved. */
   const [drag, setDrag] = useState<{ id: string; to?: number }>();
@@ -55,19 +66,30 @@ function OrderRows({ open, list, save, onClose }: {
   // A refresh can remove the chosen group from the list.
   const group = groups.some(({ id }) => id === chosen) ? chosen : '';
   const saved = group ? entryRows(list, group) : groups;
-  const rows = attempt ? arranged(saved, attempt) : saved;
+  const { version } = list.order;
+  const current = attempt && version <= attempt.version ? attempt : undefined;
+  const rows = current ? arranged(saved, current.ids) : saved;
   const pending = save.isPending;
+  const notLoaded = !pending && current?.notLoaded === true;
+  // Another change needs the new version, which is only in the refreshed list.
+  const blocked = pending || notLoaded;
   if (drag && !rows.some(({ id }) => id === drag.id)) setDrag(undefined);
+
+  /** Call when a change is saved. A failed refresh gives no error, but leaves the earlier version on screen. */
+  function checkLoaded(ids: string[]) {
+    const lists = client.getQueriesData<ShoppingList>({ queryKey: ['shopping'], type: 'active' });
+    if (!lists.some(([, loaded]) => loaded && loaded.order.version > version)) setAttempt({ version, ids, notLoaded: true });
+  }
 
   function move(from: number, to: number, button?: HTMLElement) {
     // The dialog still takes clicks while it fades out.
-    if (!open || pending || from === to) return;
+    if (!open || blocked || from === to) return;
     const row = rows[from];
     const next = moveRow(rows, from, to);
     const shown = next.map(({ sent }) => sent);
-    const { version } = list.order;
+    const ids = next.map(({ id }) => id);
     flushSync(() => {
-      setAttempt(next.map(({ id }) => id));
+      setAttempt({ version, ids, notLoaded: false });
       setAnnounced('');
     });
     // The row moved in the page, and not every browser gives the focus to a clicked button.
@@ -76,24 +98,34 @@ function OrderRows({ open, list, save, onClose }: {
     save.mutate(group
       ? { path: '/shopping/order/entries', method: 'PUT', body: { version, group, moved: row.sent, shown } }
       : { path: '/shopping/order/groups', method: 'PUT', body: { version, moved: row.sent, shown } }, {
-      onSuccess: () => setAnnounced(`${row.label}, position ${to + 1} of ${rows.length}`),
-      onSettled: () => {
-        flushSync(() => setAttempt(undefined));
-        button?.focus();
+      onSuccess: () => {
+        checkLoaded(ids);
+        setAnnounced(`${row.label}, position ${to + 1} of ${rows.length}`);
       },
+      onError: () => flushSync(() => setAttempt(undefined)),
+      onSettled: () => button?.focus(),
     });
   }
 
   function restoreDefault() {
-    if (!open || pending) return;
+    if (!open || blocked) return;
     setAnnounced('');
-    save.mutate({ path: `/shopping/order?version=${list.order.version}`, method: 'DELETE' }, {
-      onSuccess: () => setAnnounced('The list is in the default order.'),
+    save.mutate({ path: `/shopping/order?version=${version}`, method: 'DELETE' }, {
+      onSuccess: () => {
+        // Only the server knows the default order, so the rows wait for the list.
+        checkLoaded([]);
+        setAnnounced('The list is in the default order.');
+      },
     });
   }
 
   async function reload() {
-    await client.invalidateQueries({ queryKey: ['shopping'] });
+    try {
+      await client.invalidateQueries({ queryKey: ['shopping'] }, { throwOnError: true });
+    } catch {
+      // The message and its button stay for another try.
+      return;
+    }
     save.reset();
     // The button goes away with the message.
     choice.current?.focus();
@@ -131,7 +163,7 @@ function OrderRows({ open, list, save, onClose }: {
   }, [dragged]);
 
   function startDrag(event: PointerEvent<HTMLElement>, id: string) {
-    if (pending || !event.isPrimary || event.button !== 0) return;
+    if (blocked || !event.isPrimary || event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     pointer.current = { start: event.clientY, y: event.clientY };
@@ -181,11 +213,11 @@ function OrderRows({ open, list, save, onClose }: {
               ><GripVertical className="size-5" /></span>
               <span className={`min-w-0 flex-1 wrap-anywhere ${row.id === dragged ? 'opacity-50' : ''}`}>{row.label}</span>
               <Button
-                aria-label={`Move ${row.label} up`} className="min-h-11! min-w-11 px-0!" disabled={pending || index === 0}
+                aria-label={`Move ${row.label} up`} className="min-h-11! min-w-11 px-0!" disabled={blocked || index === 0}
                 onClick={(event) => move(index, index - 1, event.currentTarget)}
               ><ArrowUp aria-hidden="true" /></Button>
               <Button
-                aria-label={`Move ${row.label} down`} className="min-h-11! min-w-11 px-0!" disabled={pending || index === rows.length - 1}
+                aria-label={`Move ${row.label} down`} className="min-h-11! min-w-11 px-0!" disabled={blocked || index === rows.length - 1}
                 onClick={(event) => move(index, index + 1, event.currentTarget)}
               ><ArrowDown aria-hidden="true" /></Button>
             </li>
@@ -194,14 +226,14 @@ function OrderRows({ open, list, save, onClose }: {
       </div>
       <p role="status" className="sr-only">{announced}</p>
       <div className="grid gap-3 border-t border-line px-5 py-3">
-        <Message role="alert">{save.isError && errorMessage(save.error)}</Message>
+        <Message role="alert">{notLoaded ? 'The order is saved, but the list could not be reloaded.' : save.isError && errorMessage(save.error)}</Message>
         <div className="flex flex-wrap justify-between gap-2">
           <ConfirmButton
-            action="Default order" question="Return to the default order?" disabled={pending} onConfirm={restoreDefault}
+            action="Default order" question="Return to the default order?" disabled={blocked} onConfirm={restoreDefault}
             detail="This removes the order of the groups and of the items in all lists, for the whole household."
           />
           <div className="flex flex-wrap gap-2">
-            {isOutdated(save.error) && <Button disabled={pending} onClick={() => void reload()}>Reload list</Button>}
+            {(notLoaded || isOutdated(save.error)) && <Button disabled={pending} onClick={() => void reload()}>Reload list</Button>}
             <Button look="primary" disabled={pending} onClick={onClose}>Done</Button>
           </div>
         </div>

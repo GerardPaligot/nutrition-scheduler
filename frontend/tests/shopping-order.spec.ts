@@ -262,7 +262,17 @@ test('a move after another device changed the order is refused, and the list can
   await expect(rowsOf(dialog)).toHaveText(defaultGroups);
   await expect(dialog.getByRole('status')).toHaveText('');
   await expect(moveButton(dialog, 'Bakery', 'up')).toBeFocused();
-  await dialog.getByRole('button', { name: 'Reload list' }).click();
+  const reload = dialog.getByRole('button', { name: 'Reload list' });
+  // A reload that fails keeps the message and offers another try.
+  await page.route('**/api/shopping?*', (route) => route.abort());
+  const failed = page.waitForEvent('requestfailed');
+  await reload.click();
+  await failed;
+  await expect(page.getByText('This may be out of date.')).toBeAttached();
+  await expect(dialog.getByRole('alert')).toContainText('The order changed on another device.');
+  await expect(reload).toBeVisible();
+  await page.unrouteAll({ behavior: 'wait' });
+  await reload.click();
   await expect(rowsOf(dialog)).toHaveText(theirs);
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await expect(dialog.getByRole('combobox', { name: 'What to order' })).toBeFocused();
@@ -303,6 +313,46 @@ test('a move that cannot be saved shows a message and the last saved order', asy
   await page.unrouteAll({ behavior: 'wait' });
   await moveButton(dialog, 'Bakery', 'up').click();
   await expect(dialog.getByRole('status')).toHaveText('Bakery, position 2 of 3');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+});
+
+test('a change that is saved while the list cannot be reloaded shows as saved', async ({ page, baseURL }) => {
+  await pairDevice(page);
+  const { write } = await apiSession(page, baseURL!);
+  const week = { start: '2034-03-13', end: '2034-03-19' };
+  await openList(page, write, week, threeGroups);
+  let dialog = await openOrder(page);
+  const message = 'The order is saved, but the list could not be reloaded.';
+  const reload = dialog.getByRole('button', { name: 'Reload list' });
+  const moved = ['Fruit and vegetables', 'Bakery', 'Dairy and eggs'];
+  await page.route('**/api/shopping?*', (route) => route.abort());
+  await moveButton(dialog, 'Bakery', 'up').click();
+  await expect(dialog.getByRole('alert')).toHaveText(message);
+  await expect(dialog.getByRole('status')).toHaveText('Bakery, position 2 of 3');
+  await expect(rowsOf(dialog)).toHaveText(moved);
+  await expect(moveButton(dialog, 'Bakery', 'up')).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Default order' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(dialog).toBeHidden();
+  dialog = await openOrder(page);
+  await expect(dialog.getByRole('alert')).toHaveText(message);
+  await expect(rowsOf(dialog)).toHaveText(moved);
+
+  await page.unrouteAll({ behavior: 'wait' });
+  await reload.click();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(rowsOf(dialog)).toHaveText(moved);
+  await moveButton(dialog, 'Bakery', 'up').click();
+  await expect(dialog.getByRole('status')).toHaveText('Bakery, position 1 of 3');
+
+  await page.route('**/api/shopping?*', (route) => route.abort());
+  await dialog.getByRole('button', { name: 'Default order' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Default order' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(message);
+  await page.unrouteAll({ behavior: 'wait' });
+  // A refresh of the page is enough too.
+  await returnToPage(page);
+  await expect(rowsOf(dialog)).toHaveText(defaultGroups);
   await expect(dialog.getByRole('alert')).toHaveCount(0);
 });
 
