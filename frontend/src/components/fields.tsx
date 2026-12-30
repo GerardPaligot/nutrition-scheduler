@@ -103,7 +103,7 @@ export function Choice({ label, options, value, onChange, placeholder, triggerRe
       <Select.Root items={options} value={value} readOnly={pending} required onValueChange={(next) => { if (next !== null) onChange(next); }}>
         <Select.Label className="field-label">{label}</Select.Label>
         <Select.Trigger ref={triggerRef} className="field-box flex cursor-pointer items-center justify-between gap-2 py-1.5 text-left">
-          <Select.Value placeholder={placeholder} className="min-w-0 wrap-anywhere data-placeholder:text-muted" />
+          <Select.Value placeholder={placeholder} className={`min-w-0 wrap-anywhere ${placeholder ? 'data-placeholder:text-muted' : ''}`} />
           <Select.Icon><ChevronDown aria-hidden="true" className="size-4 text-muted" /></Select.Icon>
         </Select.Trigger>
         <Select.Portal>

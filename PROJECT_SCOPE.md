@@ -131,11 +131,20 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - A parent can choose another section for an ingredient or an added item: a type, or any other name, such as "Baby". The application never replaces this choice, also when it is **Other** and when a later release recognizes more names.
 - When a parent clears the section, their choice is removed and the application recognizes the type again.
 - Ingredients and items saved before this feature are grouped in the same way. A section that a parent chose earlier stays. An entry that no parent changed can move to another group when a later release recognizes its name.
-- The groups appear in the order above. The other sections come after the types in alphabetical order, and **Other** is last. A group without items is not shown.
+- Until a parent orders the groups, they appear in the order above. The other sections come after the types in alphabetical order, and **Other** is last. A group without items is not shown.
+- **Order** opens a dialog where a parent orders the groups, or the items of one group, to follow their path through the store. They drag a row by its handle, or use its **up** and **down** buttons. Each move is saved at once. The normal list has no control that moves an item, so ticking and scrolling never change the order. **Order** is not shown on an empty list.
+- The order belongs to the household and applies to all its lists. The other device shows it when it returns to the page or refreshes the list. Ordering never changes a tick, a quantity, or an amount at home.
+- The dialog shows only the groups of the current list. The first move of a group fixes the order of all of them. A group that appears later comes after them, before **Other**. **Other** stays last until a parent moves it up, or moves a group below it.
+- Moving an item fixes its place and the place of the items above it. The items below that were never moved stay in alphabetical order.
+- An ingredient keeps its place in later lists, also when some lists in between do not contain it. Ingredients that are not on the list keep their order relative to each other. An ingredient on two lines, because its units cannot be added together, moves as one. The place of an added item belongs to its own list.
+- An item that changes group, by its section or by its name, goes to the end of its new group, also if nobody ever moved it. It stays after the items that were never moved, until a parent moves it or an item below it. If a later release recognizes a name better, its item changes group without an action of a parent. It then joins the items that were never moved, in alphabetical order.
+- Lists from before this feature keep the default order until a first move. An item whose group changed before this feature has no saved place, so it stays in alphabetical order.
+- **Default order** asks for a confirmation. It then removes the order of the groups and of the items in all lists, for the whole household. This includes the places at the end of a group.
+- If a move cannot be saved, the dialog says so and shows the last saved order. If a move is saved but the list cannot be reloaded, the dialog says so, shows the new order, and refuses another move until the list is loaded again. If another device changed the order first, the move is refused and the parent can reload the list. A change of the group of an item also counts as a change of the order.
 - The section of an ingredient applies to all lists. The section of an added item applies only to that item.
 - If another device changed the section of an ingredient, or its spelling, after a parent started to edit it, the save is refused and keeps what the parent typed. The parent can then reload the list. This applies to all ingredients, also those with an earlier section.
 - Names that differ only in capital letters are the same section. The latest spelling that a parent saves renames the section in all lists, for ingredients and added items. A section with the name of a type is that type, and the list always shows the spelling of the type.
-- Prices, several stores, a custom order of the sections, and use without a connection are not included.
+- Prices, several stores, an order for each store or device, moving an item to another group by dragging it, an order learned from the ticks, and use without a connection are not included.
 
 ## Technical components
 

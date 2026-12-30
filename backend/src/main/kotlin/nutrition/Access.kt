@@ -22,6 +22,7 @@ internal object Households : Table("households") {
     val id = long("id").autoIncrement()
     val name = text("name")
     val weekStartsOn = enumerationByName<DayOfWeek>("week_starts_on", 9).default(DayOfWeek.MONDAY)
+    val shoppingOrderVersion = long("shopping_order_version").default(0)
     override val primaryKey = PrimaryKey(id)
 }
 

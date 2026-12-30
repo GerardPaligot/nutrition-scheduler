@@ -78,13 +78,18 @@ internal fun addedItems(household: Long, range: ShoppingRange) = items(listScope
 internal fun itemSections(household: Long) = ShoppingListItems.select(ShoppingListItems.sectionId)
     .where { (ShoppingListItems.householdId eq household) and ShoppingListItems.sectionId.isNotNull() }
 
+/** Those of the [ids] that are added items of the household, on any list. */
+internal fun existingItems(household: Long, ids: List<Long>): Set<Long> = ShoppingListItems.select(ShoppingListItems.id)
+    .where { (ShoppingListItems.householdId eq household) and (ShoppingListItems.id inList ids) }
+    .map { it[ShoppingListItems.id] }.toSet()
+
 /** Call when a write with a version changed no row. */
 private fun refuseItemWrite(scope: Op<Boolean>): Nothing {
     if (ShoppingListItems.select(ShoppingListItems.id).where { scope }.empty()) removedItem()
     throw ApiError(HttpStatusCode.Conflict, "This item changed on another device. Reload the list.")
 }
 
-private fun removedItem(): Nothing =
+internal fun removedItem(): Nothing =
     throw ApiError(HttpStatusCode.NotFound, "This item is no longer on the shopping list. Reload the list.")
 
 internal fun Route.shoppingItemRoutes(database: Database, web: WebAccess, calendar: PlannerCalendar) {
@@ -117,7 +122,9 @@ internal fun Route.shoppingItemRoutes(database: Database, web: WebAccess, calend
             val draft = call.receive<ItemDraft>()
             val input = itemInput(draft.name, draft.amount, draft.section)
             val item = database.query {
+                lockOrder(access.householdId)
                 val scope = itemScope(access.householdId, id)
+                val previous = items(scope).singleOrNull()
                 val section = if (draft.sectionChanged) input.section?.let { sectionId(access.householdId, it) } else null
                 val changed = ShoppingListItems.update({ scope and (ShoppingListItems.version eq draft.version) }) {
                     it[name] = input.name
@@ -126,8 +133,13 @@ internal fun Route.shoppingItemRoutes(database: Database, web: WebAccess, calend
                     if (draft.sectionChanged) it[ShoppingListItems.sectionId] = section
                     it[version] = draft.version + 1
                 }
-                if (changed == 0) refuseItemWrite(scope)
-                items(scope).single()
+                if (changed == 0 || previous == null) refuseItemWrite(scope)
+                items(scope).single().also {
+                    // A new name can also change the group.
+                    if (catalogKey(it.group) != catalogKey(previous.group)) {
+                        placeAtEnd(access.householdId, EntryKey(EntryKind.ITEM, id), it.group)
+                    }
+                }
             }
             call.respond(item)
         }
