@@ -92,6 +92,20 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check that browser tests use the shared helpers
+        run: |
+          # grep exits with 1 when nothing matches, and with 2 when it cannot read the tests.
+          headers=$(grep -rnF 'X-CSRF-Token' tests --exclude=fixtures.ts) || (($? == 1))
+          events=$(grep -rnF 'visibilitychange' tests --exclude=fixtures.ts --exclude=cook.spec.ts) || (($? == 1))
+          if [[ -n "$headers" ]]; then
+            echo "$headers"
+            echo "::error::Write through apiSession of frontend/tests/fixtures.ts instead of sending X-CSRF-Token in a test."
+          fi
+          if [[ -n "$events" ]]; then
+            echo "$events"
+            echo "::error::Call returnToPage of frontend/tests/fixtures.ts instead of sending visibilitychange in a test."
+          fi
+          [[ -z "$headers$events" ]]
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
