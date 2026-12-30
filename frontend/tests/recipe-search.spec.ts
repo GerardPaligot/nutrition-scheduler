@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { apiSession, chooseRecipe, pairDevice, phoneScreen } from './fixtures';
+import { apiSession, chooseRecipe, pairDevice, phoneScreen, returnToPage } from './fixtures';
 
 const noResult = 'No recipe matches your search.';
 const recipeField = (page: Page) => page.getByRole('dialog').getByRole('combobox', { name: 'Recipe' });
@@ -190,9 +190,6 @@ test('an emptied field gives the chosen name back', async ({ page, baseURL }) =>
   const { meals } = await (await page.request.get('/api/planner?week=2031-10-27')).json();
   expect(meals).toContainEqual(expect.objectContaining({ id: meal.id, recipeId: stew.id }));
 });
-
-/** What the browser reports when the user returns to the page. */
-const returnToPage = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
 
 test('recipes that another device adds join a search and do not replace its text', async ({ page, baseURL }) => {
   await pairDevice(page);
