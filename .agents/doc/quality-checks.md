@@ -28,6 +28,7 @@ If a change matches several rows, run the checks from all of them. If you cannot
 
 | Job | Commands |
 | --- | --- |
+| `file-length` | A script in the workflow, which fails if a source or test file has more than 800 lines. Documents, binary files, and generated files, such as `package-lock.json`, do not count. |
 | `backend` | `./gradlew build` and `./gradlew integrationTest`, with PostgreSQL 17 |
 | `frontend` | `npm ci`, `npm run check`, `npm test`, and `npm run build` |
 | `cli` | The unit tests of the command line and `python3 cli/build.py`, then the installation of `cli/requirements-mcp.txt` and the MCP server tests, once with Python 3.12 and once with 3.14 |
@@ -35,7 +36,7 @@ If a change matches several rows, run the checks from all of them. If you cannot
 
 The `cli` job runs the unit tests before it installs the packages, which proves that the other commands do not need them. Keep this order.
 
-The `backend` job also fails if an integration test is skipped or if none ran. When a check fails, download its test reports from the artifacts of the workflow run. The `smoke` artifact contains the Playwright traces.
+The `backend` job also fails if an integration test is skipped or if none ran. When `backend`, `frontend`, or `smoke` fails, download its test reports from the artifacts of the workflow run. The `smoke` artifact contains the Playwright traces. When `file-length` fails, its annotations name the files that are too long.
 
 The `backend`, `frontend`, and `cli` jobs also run on each push to `main`. The first two save the Gradle and npm caches there, so that every pull request can restore them.
 
@@ -142,7 +143,7 @@ For each new handler, guard, or special case, add a test that fails when you rem
 | What you want to test | Location | Notes |
 | --- | --- | --- |
 | Backend logic without a database | `backend/src/test/kotlin/nutrition/` | Add to the test file for that area, such as `PlannerTest.kt`. |
-| SQL, migrations, or API routes | `backend/src/test/kotlin/nutrition/` | Add to `PostgresIntegrationTest.kt`. A new class needs `@Tag("postgres")`, or `./gradlew test` runs it. |
+| SQL, migrations, or API routes | `backend/src/test/kotlin/nutrition/` | Add to the integration test file for that area, such as `ShoppingIntegrationTest.kt`. A new class must extend `PostgresIntegrationTest`, which has the shared helpers and the `postgres` tag. Without the tag, `./gradlew test` runs it. |
 | Frontend logic without a page | `frontend/src/**/*.test.ts` | Put the test beside the module that it tests. |
 | The command line without the application | `cli/tests/test_*.py` | Add to the test file of the module. `FakeServer` answers and records the requests. |
 | The MCP tools without the application | `cli/tests/mcp_test.py` | Add each new change to `CHANGES`, and each new read to `READS`. |
