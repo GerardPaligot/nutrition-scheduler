@@ -164,6 +164,7 @@ class OutputTest(CommandTest):
         self.assertEqual((code, errors), (0, ""))
         for number in range(8):
             self.assertIn(f"\n  {number}  ", output)
+        self.assertIn("\n  130  ", output)
 
 
 class ArgumentTest(CommandTest):
@@ -196,6 +197,33 @@ class ArgumentTest(CommandTest):
             with self.subTest(value):
                 self.assertEqual(self.run_command("shopping", "add", "Milk", "--amount", value)[0], 0)
                 self.assertEqual(self.server.sent("POST")[-1].body["amount"], {"quantity": quantity, "unit": unit})
+
+    def test_the_version_that_a_person_saw_is_sent(self):
+        self.server.answer("GET", "/api/planner", WEEK)
+        self.server.answer("GET", "/api/batches/20", batch())
+        self.server.answer("GET", "/api/shopping", shopping([line(1, "Flour")], [item(7, "Milk")]))
+        self.server.answer("PUT", "/api/planner/meals/10", meal())
+        self.server.answer("PUT", "/api/batches/20", batch())
+        self.server.answer("POST", "/api/batches/20/cook", batch())
+        self.server.answer("PUT", "/api/shopping/items/7", item(7, "Milk"))
+        self.server.answer("PUT", "/api/shopping/at-home", line(1, "Flour"))
+        for path in ("/api/planner/meals/10", "/api/batches/20", "/api/shopping/items/7"):
+            self.server.answer("DELETE", path, None, status=204)
+        for arguments in (("meal", "edit", DAY, "dinner", "--slot", "lunch"), ("meal", "remove", DAY, "dinner"),
+                          ("batch", "edit", "20", "--portions", "4"), ("batch", "cook", "20", "--date", DAY, "--portions", "4"),
+                          ("batch", "remove", "20"), ("shopping", "edit", "Milk", "--name", "Oat milk"), ("shopping", "remove", "Milk"),
+                          ("shopping", "at-home", "Flour", "--clear")):
+            with self.subTest(arguments):
+                self.server.requests.clear()
+                self.assertEqual(self.run_command(*arguments, "--seen-version", "99")[0], 0)
+                request, = self.server.sent("POST", "PUT", "DELETE")
+                self.assertEqual(str((request.body or request.query)["version"]), "99")
+
+    def test_a_meal_moves_to_another_date(self):
+        self.server.answer("GET", "/api/planner", WEEK)
+        self.server.answer("PUT", "/api/planner/meals/10", meal(date="2031-01-08"))
+        self.assertEqual(self.run_command("meal", "edit", DAY, "dinner", "--date", "2031-01-08")[0], 0)
+        self.assertEqual(self.server.sent("PUT")[0].body["date"], "2031-01-08")
 
     def test_diners_can_be_repeated_or_listed(self):
         self.server.answer("GET", "/api/members", [{"id": number, "name": name, "role": "ADULT"} for number, name in enumerate(("Alex", "Sam"), 1)])

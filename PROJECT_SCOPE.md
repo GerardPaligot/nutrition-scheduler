@@ -160,7 +160,7 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - Each change shows what was saved and the earlier values. If another device changed the data since the program read it, nothing is overwritten and the program says so. The last tick of an added item wins, as in the interface.
 - The [deletion of empty batches](#cooking-batches) also applies. When a removed or moved meal was the last one of a planned batch without a fixed size, the program shows the batch that was deleted with it.
 - If the answer to a change is lost, for example after a timeout, the program does not send the change again. It asks the person to check the plan.
-- The program works with all data saved earlier. It is installed apart from the application, so their versions can differ. If a newer application adds a value to an entry that the program does not know, the program still shows the entry but refuses to edit or remove it. Ticks and the amount at home stay possible.
+- The program works with all data saved earlier. It is installed apart from the application, so their versions can differ. If a newer application adds a field to an entry, the program ignores the field when it shows the entry, but refuses to edit or remove the entry. Ticks and the amount at home stay possible. If a newer application removes or renames a field, or uses a new kind of value, such as another unit, the commands that read it stop with an error until the program is updated.
 - The section of an ingredient, the order of the list, **Have enough**, and copying a week are not included. Neither are access levels on the server, or access from the internet.
 
 ## Technical components

@@ -110,16 +110,17 @@ nutrition batch cook 12 --date 2027-01-05 --portions 6
 nutrition batch remove 13
 nutrition recipe lately
 nutrition shopping list --from 2027-01-04 --to 2027-01-10
-nutrition shopping add Milk --amount "2 l" --section "Dairy and eggs"
-nutrition shopping edit Milk --no-amount
-nutrition shopping tick ingredient:12:mass
-nutrition shopping at-home Flour --amount "0.5 kg"
-nutrition shopping remove Milk
+nutrition shopping add Milk --amount "2 l" --section "Dairy and eggs" --from 2027-01-04 --to 2027-01-10
+nutrition shopping edit Milk --no-amount --from 2027-01-04 --to 2027-01-10
+nutrition shopping tick ingredient:12:mass --from 2027-01-04 --to 2027-01-10
+nutrition shopping at-home Flour --amount "0.5 kg" --from 2027-01-04 --to 2027-01-10
+nutrition shopping remove Milk --from 2027-01-04 --to 2027-01-10
 ```
 
 - **Names.** Name a recipe, a member, or an entry of the shopping list by its complete name. Capital letters and accents do not matter. If no entry or several entries match, the command changes nothing and lists the possible matches. For recipes and members, you can also give the ID. For the shopping list, use the reference that `shopping list` shows, such as `item:7`.
 - **Meals.** Name a meal by its date and slot. If the slot has several meals, use the ID.
 - **Batches.** Name a batch by its ID. The date of `batch cook` must be today or earlier.
+- **Shopping lists.** Each date range is another list, with its own ticks, added items, and amounts at home. Repeat the same `--from` and `--to` in each command for a list. Without them, a shopping command uses the list of the current week.
 - **Results.** A change prints what was saved, and the earlier values, so that you can put them back.
 - **Versions.** An edit sends the version that the command just read. To refuse a change if the data is not the version that you saw earlier, add `--seen-version N`.
 - **JSON.** With `--json`, the standard output holds only JSON. Messages and errors go to the standard error.
@@ -161,6 +162,7 @@ nutrition recipe add --file new-recipe.json
 | 5 | The application cannot be reached |
 | 6 | The change may have been saved. Check the plan before you try again. |
 | 7 | No entry has this name, or several do |
+| 130 | Stopped with Ctrl-C. A change that was already sent gives 6. |
 
 With 2 to 5 and 7, the plan did not change. The program never sends a change twice by itself.
 

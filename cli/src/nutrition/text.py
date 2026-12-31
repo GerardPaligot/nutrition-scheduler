@@ -104,12 +104,14 @@ def members(answer):
 
 def shopping_entry(entry):
     mark = "[x]" if entry["ticked"] else "[ ]"
-    known = f"({entry['ref']}, version {entry['version']}, group {entry['group']})"
+    known = f"{entry['ref']}, version {entry['version']}, group {entry['group']}"
     if "ingredientId" not in entry:
         amount = f": {quantity(entry['amount'])}" if entry["amount"] else ""
-        return [f"{mark} {entry['name']}{amount} {known}"]
+        # The group alone does not say whether a parent chose it.
+        section = f", chosen section {entry['section']}" if entry["section"] is not None else ""
+        return [f"{mark} {entry['name']}{amount} ({known}{section})"]
     at_home = f", {quantity(entry['atHome'])} at home" if entry["atHome"] else ""
-    return [f"{mark} {entry['name']}: buy {quantity(entry['toBuy'])} {known}", f"    {quantity(entry['required'])} required{at_home}"]
+    return [f"{mark} {entry['name']}: buy {quantity(entry['toBuy'])} ({known})", f"    {quantity(entry['required'])} required{at_home}"]
 
 
 def shopping(answer):

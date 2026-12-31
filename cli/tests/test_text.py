@@ -51,6 +51,28 @@ class LinesTest(unittest.TestCase):
             "  [x] Milk: 2 l (item:2, version 1, group Other)",
             "Meals without a batch, so without ingredients on this list:", "  Tuesday 2031-01-07, lunch: Rice"])
 
+    def test_a_shortage_of_the_shopping_list(self):
+        planned = {"id": 20, "recipeId": 3, "name": "Rice", "cookDate": "2031-01-06", "plannedPortions": 4, "shortage": 0}
+        answer = {**shopping(batches=[planned, {**planned, "id": 21, "shortage": 2}]), "groups": []}
+        self.assertEqual(text.shopping(answer)[1:], [
+            "The list is empty.", "Batches of this list:", "  Monday 2031-01-06: Rice, 4 portions (ID 20)",
+            "  Monday 2031-01-06: Rice, 4 portions (ID 21)", "    Warning: 2 portions missing for its meals."])
+
+    def test_a_changed_section_is_visible_in_the_same_group(self):
+        before = item(7, "Milk", "Dairy and eggs", ref="item:7")
+        after = {**before, "section": "Dairy and eggs", "version": 2}
+        self.assertEqual(text.change(text.shopping_entry)({"saved": after, "previous": before, "deletedBatch": None}), [
+            "Saved:", "  [ ] Milk (item:7, version 2, group Dairy and eggs, chosen section Dairy and eggs)",
+            "Before:", "  [ ] Milk (item:7, version 1, group Dairy and eggs)"])
+
+    def test_the_recipes_not_eaten_lately(self):
+        uses = [("Soup", "2031-01-06", None), ("Rice", "2031-01-05", "2031-01-08"), ("Stew", None, "2031-01-09"), ("Cake", None, None)]
+        self.assertEqual(text.recipes_lately({"today": "2031-01-07", "recipes": [
+            {"id": number, "name": name, "lastEaten": eaten, "nextPlanned": planned} for number, (name, eaten, planned) in enumerate(uses, 1)]}), [
+            "Today is Tuesday 2031-01-07.", "Soup: last eaten Monday 2031-01-06 (ID 1)",
+            "Rice: last eaten Sunday 2031-01-05, planned Wednesday 2031-01-08 (ID 2)",
+            "Stew: not eaten yet, planned Thursday 2031-01-09 (ID 3)", "Cake: not eaten yet (ID 4)"])
+
     def test_a_change_shows_both_values_and_the_deleted_batch(self):
         lines = text.change(text.meal)({"saved": meal(version=6), "previous": meal(), "deletedBatch": batch()})
         self.assertEqual([lines[0], lines[3], lines[6]],

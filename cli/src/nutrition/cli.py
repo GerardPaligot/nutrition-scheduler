@@ -25,6 +25,7 @@ EXIT_CODES = """exit codes:
   5  the application cannot be reached
   6  the change may have been saved: check before you try again
   7  no entry has this name, or several do
+  130  stopped with Ctrl-C (a change that was already sent gives 6)
 With 2 to 5 and 7, the plan did not change.
 
 settings: NUTRITION_URL is the internal HTTP address of the application, and
