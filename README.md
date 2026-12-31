@@ -255,7 +255,11 @@ npm --prefix frontend exec -- playwright install chromium
 
 The virtual environment holds the packages of the [MCP server](#connect-an-assistant). The MCP tests and the smoke script need them. The other tests of the command line do not.
 
-The smoke script starts an isolated Compose project on port 18080, pairs disposable devices, and tests in Chromium. It restarts Ktor and PostgreSQL and checks the saved recipe, meal, cooked batch, regenerated shopping list, quantity at home, tick, added item, and store section. Then it runs the tests of the [first day of the week](PROJECT_SCOPE.md#first-day-of-the-week) and of the [order of the shopping list](PROJECT_SCOPE.md#shopping-in-the-store), each alone, because they change the week, or the order of the lists, of the whole household. Last, it gives the backend an HTTPS origin and tests the [command line](#use-the-command-line) and its MCP server over HTTP. It removes the test containers and their database volume at the end. Set `SMOKE_PORT` to use another port or `SMOKE_BROWSER=chrome` to use installed Chrome.
+The smoke script starts an isolated Compose project on port 18080, pairs disposable devices, and tests in Chromium. It restarts Ktor and PostgreSQL and checks the saved recipe, meal, cooked batch, regenerated shopping list, quantity at home, tick, added item, and store section. Then it runs the tests of the [first day of the week](PROJECT_SCOPE.md#first-day-of-the-week) and of the [order of the shopping list](PROJECT_SCOPE.md#shopping-in-the-store), each alone, because they change the week, or the order of the lists, of the whole household. Last, it gives the backend an HTTPS origin and tests the [command line](#use-the-command-line) and its MCP server over HTTP. It removes the test containers and their database volume at the end. Set `SMOKE_PORT` to use another port or `SMOKE_BROWSER=chrome` to use installed Chrome. For example, to use port 18081:
+
+```sh
+SMOKE_PORT=18081 ./ops/smoke.sh
+```
 
 For the Ktor integration test, point `TEST_DATABASE_URL` to a PostgreSQL JDBC URL. Set `TEST_DATABASE_USER` and `TEST_DATABASE_PASSWORD` to an account with permission to create a schema in that database. Run `./gradlew integrationTest` from `backend/`. The test creates its own temporary schema.
 
