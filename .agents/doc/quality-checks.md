@@ -8,7 +8,7 @@ Gradle skips a test task that already passed if the code has not changed, and re
 
 Run every check marked "Yes". Run the others when the condition applies.
 
-| Change | `./gradlew test` | `./gradlew integrationTest` | `npm run check` | `npm test` | Command line unit tests | `./ops/smoke.sh` |
+| Change | `./gradlew test` | `./gradlew integrationTest` | `npm run check` | `npm test` | Command line unit tests and [MCP server tests](#mcp-server-tests) | `./ops/smoke.sh` |
 | --- | --- | --- | --- | --- | --- | --- |
 | Backend logic | Yes | If the code reads or writes the database | No | No | No | If a user can see the result |
 | Database or API | Yes | Yes | If you edit TypeScript | If you edit TypeScript | If you edit `cli/` | Yes |
@@ -30,8 +30,10 @@ If a change matches several rows, run the checks from all of them. If you cannot
 | --- | --- |
 | `backend` | `./gradlew build` and `./gradlew integrationTest`, with PostgreSQL 17 |
 | `frontend` | `npm ci`, `npm run check`, `npm test`, and `npm run build` |
-| `cli` | The unit tests of the command line and `python3 cli/build.py`, once with Python 3.12 and once with 3.14 |
-| `smoke` | `./ops/smoke.sh`, in Chromium |
+| `cli` | The unit tests of the command line and `python3 cli/build.py`, then the installation of `cli/requirements-mcp.txt` and the MCP server tests, once with Python 3.12 and once with 3.14 |
+| `smoke` | The installation of `cli/requirements-mcp.txt`, then `./ops/smoke.sh`, in Chromium |
+
+The `cli` job runs the unit tests before it installs the packages, which proves that the other commands do not need them. Keep this order.
 
 The `backend` job also fails if an integration test is skipped or if none ran. When a check fails, download its test reports from the artifacts of the workflow run. The `smoke` artifact contains the Playwright traces.
 
@@ -95,9 +97,19 @@ They do not render React components, check types, or call the real API. The brow
 - **Working directory:** the repository root
 - **Prerequisites:** Python 3.12 or later
 
-The tests run `nutrition` against a fake server, `cli/tests/fake_server.py`. They cover the settings, the token file and its mode, pairing, names, the exact body of each request, every kind of failure with its exit code, the removal of control characters, and that no secret appears in an output or an error.
+The tests run `nutrition` against a fake server, `cli/tests/fake_server.py`. They cover the settings, the token file and its mode, pairing, names, the exact body of each request, every kind of failure with its exit code, the removal of control characters, that no secret appears in an output or an error, that a read-only program sends no change, and the message of `nutrition mcp` without its package.
 
 They do not call the real API. If the API changes, the fake answers stay the same and the tests still pass. The last part of the smoke test covers the real API.
+
+## MCP server tests
+
+- **Command:** `PYTHONPATH=cli/src python3 -m unittest discover -s cli/tests -p mcp_test.py`
+- **Working directory:** the repository root
+- **Prerequisites:** Python 3.12 or later, and `python3 -m pip install --require-hashes -r cli/requirements-mcp.txt` in a virtual environment. The [README](../../README.md#run-the-tests) has the commands.
+
+`mcp_test.py` has another name than the unit tests, so that they run without the packages and skip nothing. The tests connect an MCP client to the server, in the same process and to the packed program, with the same fake server as the unit tests. They cover the list of tools in both modes and its annotations, the request of every tool, both refusals of the read-only mode, wrong arguments, dates, names in French, each kind of failure, a change whose answer is lost, texts with hidden characters, a replaced or deleted token, and that no secret appears in an answer, a log, or a stream.
+
+They do not call the real API, and they do not prove how an assistant behaves. The last part of the smoke test runs the server against the real API.
 
 ## Full browser smoke test
 
@@ -108,11 +120,12 @@ They do not call the real API. If the API changes, the fake answers stay the sam
   - Node 24 or later, and `npm --prefix frontend ci`
   - A Playwright browser, from `npm --prefix frontend exec -- playwright install chromium`. To use an installed Chrome instead, set `SMOKE_BROWSER=chrome`.
   - `curl`, `openssl`, and Python 3.12 or later
+  - The packages of `cli/requirements-mcp.txt` in the `python3` of your `PATH`, for example in an active virtual environment. The script stops at once without them.
   - A free port 18080, or another port in `SMOKE_PORT`
 
 The script builds the images and starts an isolated Compose project with its own database. It pairs a managing device, which gives each test a new pairing key. Playwright then runs `frontend/tests/*.spec.ts` through nginx, Ktor, and PostgreSQL. The script restarts the backend and the database, then runs the tests that check saved data. It then runs `week-start.spec.ts` alone, and `shopping-order.spec.ts` alone. In the first run, Playwright reports the restart tests and the tests of these two files as skipped.
 
-Last, the script starts the backend again with an HTTPS origin, and runs `cli/tests/integration.py` against the HTTP address, as in production. It builds `nutrition` and runs it as a separate process. The test covers a managing key, pairing, every read, each kind of change, a conflict, an unknown name, a removed device, and that no output holds a secret. Its steps depend on each other, so it stops at the first failure.
+Last, the script starts the backend again with an HTTPS origin, and runs `cli/tests/integration.py` against the HTTP address, as in production. It builds `nutrition` and runs it as a separate process. The test covers a managing key, pairing, every read, each kind of change, a conflict, an unknown name, a removed device, and that no output holds a secret. It also starts `nutrition mcp` as a client does. It lists the tools in both modes, and runs a read, a change, a refused change in read-only mode, an ambiguous name, a conflict, and a call after the removal of the device. Its steps depend on each other, so it stops at the first failure.
 
 When it exits, the script removes its containers, network, and database volume. It does not remove the two images that it built, named `nutrition-smoke-<id>-backend` and `nutrition-smoke-<id>-frontend`.
 
@@ -132,7 +145,8 @@ For each new handler, guard, or special case, add a test that fails when you rem
 | SQL, migrations, or API routes | `backend/src/test/kotlin/nutrition/` | Add to `PostgresIntegrationTest.kt`. A new class needs `@Tag("postgres")`, or `./gradlew test` runs it. |
 | Frontend logic without a page | `frontend/src/**/*.test.ts` | Put the test beside the module that it tests. |
 | The command line without the application | `cli/tests/test_*.py` | Add to the test file of the module. `FakeServer` answers and records the requests. |
-| The command line with the real API | `cli/tests/integration.py` | Use `TAG` in names, and dates in the week of `DAY`. |
+| The MCP tools without the application | `cli/tests/mcp_test.py` | Add each new change to `CHANGES`, and each new read to `READS`. |
+| The command line or the MCP tools with the real API | `cli/tests/integration.py` | Use `TAG` in names, and dates in the week of `DAY`. |
 | A user flow in the browser | `frontend/tests/*.spec.ts` | Files run in parallel against one shared household, so use names and dates that no other test uses. `recipe-history.spec.ts` plans meals from 800 days before today to 12 days after, so do not expect a week to stay empty if today can come near it. |
 
 Base UI controls need the helpers in `frontend/tests/fixtures.ts`:

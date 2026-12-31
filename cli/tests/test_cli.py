@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from fake_server import CSRF, SESSION, TOKEN, FakeServer, response
-from nutrition import cli
+from nutrition import cli, household
 from test_household import DAY, SOUP, SUMMARIES, batch, item, line, meal, shopping
 
 KEY = "ABCDE-FGHIJ"
@@ -117,10 +117,23 @@ class ExitCodeTest(CommandTest):
         self.assertIn("Salt (ingredient:1:count)", self.fails(7, "shopping", "tick", "salt"))
 
     def test_an_unexpected_error_shows_only_its_name(self):
-        with mock.patch.object(cli.Household, "week", side_effect=RuntimeError(TOKEN)):
+        with mock.patch.object(household.Household, "week", side_effect=RuntimeError(TOKEN)):
             self.assertEqual(self.fails(1, "meal", "list"), "Unexpected error: RuntimeError\n")
-        with mock.patch.object(cli.Household, "week", side_effect=KeyboardInterrupt):
+        with mock.patch.object(household.Household, "week", side_effect=KeyboardInterrupt):
             self.fails(130, "meal", "list")
+
+    def test_the_server_for_an_assistant_needs_its_package_and_an_access(self):
+        with mock.patch.dict(sys.modules, {"mcp": None, "mcp_types": None}):
+            sys.modules.pop("nutrition.mcp_server", None)
+            for arguments in (("mcp",), ("mcp", "--read-only")):
+                code, output, errors = self.run_command(*arguments)
+                self.assertEqual((code, output), (2, ""))
+                self.assertIn("needs version 2.3 of the Python package mcp", errors)
+        self.token.unlink()
+        code, output, errors = self.run_command("mcp")
+        self.assertEqual((code, output), (3, ""))
+        self.assertIn("not paired", errors)
+        self.assertEqual(self.server.requests, [])
 
 
 class OutputTest(CommandTest):

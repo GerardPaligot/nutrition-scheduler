@@ -2,10 +2,14 @@
 
 import re
 
+from .access import load_access
 from .api import (BATCH, BATCH_WEEK, ITEM, LINE, MEAL, MEMBER, RECIPE, RECIPE_CONTENT, RECIPE_SUMMARY, RECIPE_USES, SHOPPING,
-                  WEEK, WHOLE, Mismatch, checked, matched)
+                  WEEK, WHOLE, Api, Mismatch, checked, matched)
 from .errors import Conflict, NoSingleMatch, NutritionError, UsageProblem
 from .names import SHOWN_MATCHES, find, find_name, folded, is_id, plain
+from .text import day
+
+PORTIONS_LIMIT = 2_147_483_647
 
 AUTO = "auto"
 """The portions follow the diners, or the meals of the batch."""
@@ -14,6 +18,14 @@ KEEP = object()
 """No change of a value that None clears."""
 
 _REF_PATTERN = re.compile("item:[0-9]+|ingredient:[0-9]+:(count|mass|volume)")
+
+
+def open_household(environ, read_only=False):
+    """The household of the saved access. With `read_only`, no change can leave the program."""
+    settings, token = load_access(environ)
+    api = Api(settings.address, settings.origin, token, read_only=read_only)
+    api.session()
+    return Household(api)
 
 
 class Household:
@@ -210,7 +222,7 @@ class Household:
         found = [raw for entry, raw in meals if meal.lower() == entry["slot"].lower() or meal == str(entry["id"])]
         if len(found) != 1:
             matches = [{"id": entry["id"], "name": entry["recipeName"], "date": entry["date"], "slot": entry["slot"]} for entry, _ in meals]
-            problem = f"Several meals match {meal} on {date}. Use an ID." if found else f"No meal matches {meal} on {date}."
+            problem = f"Several meals match {meal} on {day(date)}. Use an ID." if found else f"No meal matches {meal} on {day(date)}."
             raise NoSingleMatch(problem, matches[:SHOWN_MATCHES])
         return checked(found[0], MEAL, exact=True)
 

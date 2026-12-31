@@ -30,6 +30,7 @@ The steps follow the [implementation sequence](../../PROJECT_SCOPE.md#implementa
 - **First day of the week** ([issue 44](https://github.com/GerardPaligot/nutrition-scheduler/issues/44)) lets the household choose the day on which its week starts. The [rules for the first day of the week](../../PROJECT_SCOPE.md#first-day-of-the-week) define it.
 - **Order of the shopping list** ([issue 46](https://github.com/GerardPaligot/nutrition-scheduler/issues/46)) lets a parent put the groups, and the items of each group, in the order of their path through the store. The [rules for shopping in the store](../../PROJECT_SCOPE.md#shopping-in-the-store) define it.
 - **Command line** ([issue 53](https://github.com/GerardPaligot/nutrition-scheduler/issues/53)) lets the maintainer and trusted programs on the server read and change the plan without a browser. The [command line rules](../../PROJECT_SCOPE.md#command-line) define it.
+- **Assistant** ([issue 54](https://github.com/GerardPaligot/nutrition-scheduler/issues/54)) lets the household's assistant read and change the plan through MCP tools, with a read-only mode. The [assistant rules](../../PROJECT_SCOPE.md#assistant) define it.
 
 ## Next product step
 

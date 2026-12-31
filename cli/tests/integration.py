@@ -13,6 +13,10 @@ import unittest
 import urllib.request
 from pathlib import Path
 
+import anyio
+import mcp
+from mcp.client.stdio import StdioServerParameters, stdio_client
+
 CLI = Path(__file__).resolve().parents[1]
 PROGRAM = CLI / "dist" / "nutrition"
 # A missing variable must fail the test and never skip it.
@@ -59,6 +63,8 @@ class CommandLineTest(unittest.TestCase):
         cls.addClassCleanup(temporary.cleanup)
         cls.home = Path(temporary.name)
         cls.token_file = cls.home / "nutrition" / "token"
+        cls.environ = {"PATH": os.environ["PATH"], "HOME": temporary.name, "XDG_CONFIG_HOME": temporary.name,
+                       "NUTRITION_URL": ADDRESS, "NUTRITION_ORIGIN": ORIGIN}
         cls.manager = Manager()
         cls.outputs = []
         cls.secrets = [MANAGER_TOKEN, MANAGER_KEY, MANAGER_KEY.replace("-", ""), cls.manager.csrf]
@@ -66,9 +72,7 @@ class CommandLineTest(unittest.TestCase):
             cls.manager.request("POST", "/members", {"name": name, "role": role})
 
     def command(self, *arguments, given="", code=0):
-        environ = {"PATH": os.environ["PATH"], "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.home),
-                   "NUTRITION_URL": ADDRESS, "NUTRITION_ORIGIN": ORIGIN}
-        done = subprocess.run([PROGRAM, *arguments], input=given, capture_output=True, text=True, env=environ, timeout=60)
+        done = subprocess.run([PROGRAM, *arguments], input=given, capture_output=True, text=True, env=self.environ, timeout=60)
         self.outputs.append(done.stdout + done.stderr)
         self.assertEqual(done.returncode, code, done.stderr)
         if code:
@@ -77,6 +81,24 @@ class CommandLineTest(unittest.TestCase):
 
     def json(self, *arguments, **options):
         return json.loads(self.command(*arguments, "--json", **options))
+
+    def assistant(self, *calls, read_only=False):
+        """Starts the server as a client does. The names of its tools, and the result or the error of each call."""
+        parameters = StdioServerParameters(command=sys.executable, args=[str(PROGRAM), "mcp", *(["--read-only"] if read_only else [])],
+                                           env=self.environ)
+        errors = self.home / "errors.txt"
+
+        async def story():
+            with anyio.fail_after(60), errors.open("w") as file:
+                async with mcp.Client(stdio_client(parameters, errlog=file)) as client:
+                    tools = {tool.name for tool in (await client.list_tools()).tools}
+                    return tools, [await client.call_tool(name, arguments) for name, arguments in calls]
+
+        tools, results = anyio.run(story)
+        self.outputs += [*(result.content[0].text for result in results), errors.read_text()]
+        answers = [json.loads(result.content[0].text) for result in results]
+        self.assertEqual([result.is_error for result in results], ["error" in answer for answer in answers])
+        return tools, [answer.get("result") or answer["error"] for answer in answers]
 
     def recipe_file(self, content):
         path = self.home / "recipe.json"
@@ -188,11 +210,49 @@ class CommandLineTest(unittest.TestCase):
         self.assertIn(SOUP, message)
         self.assertEqual(self.json("meal", "list", "--week", DAY), before)
 
+    def test_8b_the_assistant(self):
+        def week():
+            return self.json("meal", "list", "--week", NEXT_DAY)
+
+        def call(tool, read_only=False, **arguments):
+            _, (answer,) = self.assistant((tool, arguments), read_only=read_only)
+            return answer
+
+        every, (read,) = self.assistant(("get_week", {"week": DAY}))
+        reads, (same,) = self.assistant(("get_week", {"week": DAY}), read_only=True)
+        self.assertEqual((len(every), len(reads), reads < every, "remove_meal" in reads), (20, 7, True, False))
+        self.assertEqual(read, same)
+        self.assertEqual({meal["date"] for meal in read["meals"]}, {f"Tuesday {DAY}"})
+
+        lunch = {"date": NEXT_DAY, "meal": "lunch"}
+        added = call("add_meal", date=NEXT_DAY, slot="lunch", recipe=f"creme soup {TAG}", diners=[f"zoe {TAG}"])["saved"]
+        self.assertEqual((added["date"], added["recipeName"], added["diners"][0]["name"]), (f"Wednesday {NEXT_DAY}", SOUP, ZOE))
+        planned = week()
+        self.assertIn(added["id"], [meal["id"] for meal in planned["meals"]])
+        self.assertEqual(call("remove_meal", read_only=True, **lunch)["kind"], "read_only")
+        self.assertEqual(week(), planned)
+
+        crepes = [f"Crêpe {TAG}", f"Crepé {TAG}"]
+        content = {"base_portions": 2, "ingredients": [{"name": FLOUR, "quantity": "100", "unit": "G"}], "steps": []}
+        _, (*saved, error) = self.assistant(
+            *(("add_recipe", {"name": name, **content}) for name in crepes),
+            ("add_meal", {"date": NEXT_DAY, "slot": "dinner", "recipe": f"crepe {TAG}", "everyone": True}))
+        self.assertEqual([change["saved"]["name"] for change in saved], crepes)
+        self.assertEqual((error["kind"], sorted(entry["name"] for entry in error["matches"])), ("no_single_match", sorted(crepes)))
+        self.assertEqual(call("edit_meal", **lunch, slot="dinner", seen_version=99)["kind"], "conflict")
+        self.assertEqual(week(), planned)
+
+        removed = call("remove_meal", **lunch)
+        self.assertEqual((removed["saved"], removed["previous"]), (None, added))
+        self.assertNotIn(added["id"], [meal["id"] for meal in week()["meals"]])
+
     def test_9_a_removed_device_has_no_access(self):
         device, = self.manager.programs()
         self.manager.request("DELETE", f"/devices/{device}")
         self.assertIn("nutrition pair", self.command("meal", "list", code=3))
         self.command("meal", "remove", DAY, "dinner", code=3)
+        _, (error,) = self.assistant(("get_week", {}))
+        self.assertEqual(error["kind"], "access_refused")
         self.assertEqual(self.manager.programs(), [])
 
     @classmethod
