@@ -1,33 +1,20 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
-import { chooseOption, confirmRemoval, household, pairDevice } from './fixtures';
+import { apiSession, chooseOption, confirmRemoval, pairDevice, returnToPage } from './fixtures';
 
-type ShoppingSession = Awaited<ReturnType<typeof shoppingSession>>;
+type ApiSession = Awaited<ReturnType<typeof apiSession>>;
 
-async function shoppingSession(page: Page, origin: string) {
-  await expect(page.getByRole('heading', { name: household })).toBeVisible();
-  const { csrfToken } = await (await page.request.get('/api/session')).json();
-  const headers = { Origin: origin, 'X-CSRF-Token': csrfToken };
-  return {
-    async write(path: string, data: object, method: 'POST' | 'PUT' = 'POST') {
-      const response = await page.request.fetch(path, { headers, method, data });
-      expect(response.status(), path).toBe(method === 'POST' && !path.endsWith('/cook') ? 201 : 200);
-      return response.json();
-    },
-  };
-}
-
-async function prepareShopping(session: ShoppingSession, tag = String(Date.now())) {
+async function prepareShopping(session: ApiSession, tag = String(Date.now())) {
   const pasta = `Pasta ${tag}`;
   const onion = `Onion ${tag}`;
   const diced = `Diced vegetables ${tag}`;
-  const member = await session.write('/api/members', { name: `Shopper ${tag}`, role: 'CHILD' });
+  const member = await session.write('POST', '/members', { name: `Shopper ${tag}`, role: 'CHILD' });
   const ingredients = [
     { name: pasta, quantity: '800', unit: 'G' },
     { name: onion, quantity: '1', unit: 'COUNT' },
     { name: diced, quantity: '3', unit: 'COUNT' },
   ];
-  const recipe = await session.write('/api/recipes', { name: `Bolognese ${tag}`, basePortions: 12, ingredients });
-  const other = await session.write('/api/recipes', {
+  const recipe = await session.write('POST', '/recipes', { name: `Bolognese ${tag}`, basePortions: 12, ingredients });
+  const other = await session.write('POST', '/recipes', {
     name: `Pasta lunch ${tag}`, basePortions: 1, ingredients: [{ name: pasta, quantity: '0.2', unit: 'KG' }],
   });
   return { pasta, onion, diced, member, recipe, other };
@@ -88,13 +75,13 @@ async function saveSection(page: Page, name: string, section: string) {
 }
 
 /** Plans one batch that needs 800 g of pasta. `grow` changes the plan so that it needs 1 kg. */
-async function planPasta(session: ShoppingSession, date: string) {
+async function planPasta(session: ApiSession, date: string) {
   const { member, recipe, pasta, onion, diced } = await prepareShopping(session, `${date} ${Date.now()}`);
-  const meal = await session.write('/api/planner/meals', {
+  const meal = await session.write('POST', '/planner/meals', {
     date, slot: 'DINNER', recipeId: recipe.id, dinerIds: [member.id], portionOverride: 12, newCookDate: date,
   });
   let version = 1;
-  const cookFor = (portions: number) => session.write(`/api/batches/${meal.batchId}`, { cookDate: date, fixedYield: portions, version: version++ }, 'PUT');
+  const cookFor = (portions: number) => session.write('PUT', `/batches/${meal.batchId}`, { cookDate: date, fixedYield: portions, version: version++ });
   return { pasta, onion, diced, cookFor, grow: () => cookFor(15) };
 }
 
@@ -103,19 +90,19 @@ test('both parents see the same shopping list for a custom range', async ({ brow
   const phone = await browser.newPage({ baseURL, ...devices['Pixel 7'] });
   await pairDevice(desktop);
   await pairDevice(phone);
-  const session = await shoppingSession(desktop, baseURL!);
+  const session = await apiSession(desktop, baseURL!);
   const { member, recipe, other, pasta, diced, onion } = await prepareShopping(session, process.env.SMOKE_SHOPPING_RUN);
   const dinerIds = [member.id];
-  const first = await session.write('/api/planner/meals', {
+  const first = await session.write('POST', '/planner/meals', {
     date: '2026-09-07', slot: 'DINNER', recipeId: recipe.id, dinerIds, portionOverride: 6, newCookDate: '2026-09-07',
   });
-  await session.write('/api/planner/meals', {
+  await session.write('POST', '/planner/meals', {
     date: '2026-09-14', slot: 'DINNER', batchId: first.batchId, dinerIds, portionOverride: 6,
   });
-  await session.write('/api/planner/meals', {
+  await session.write('POST', '/planner/meals', {
     date: '2026-09-13', slot: 'LUNCH', recipeId: other.id, dinerIds, newCookDate: '2026-09-13',
   });
-  await session.write('/api/planner/meals', { date: '2026-09-08', slot: 'LUNCH', recipeId: other.id, dinerIds });
+  await session.write('POST', '/planner/meals', { date: '2026-09-08', slot: 'LUNCH', recipeId: other.id, dinerIds });
 
   await desktop.getByRole('link', { name: 'Shopping', exact: true }).click();
   const planner = await (await desktop.request.get('/api/planner')).json();
@@ -161,14 +148,14 @@ test('refresh reflects portion and recipe edits and drops ingredients after cook
   const otherParent = await browser.newPage({ baseURL });
   await pairDevice(desktop);
   await pairDevice(otherParent);
-  const first = await shoppingSession(desktop, baseURL!);
-  const second = await shoppingSession(otherParent, baseURL!);
+  const first = await apiSession(desktop, baseURL!);
+  const second = await apiSession(otherParent, baseURL!);
   const { member, recipe, pasta } = await prepareShopping(first);
   const dinerIds = [member.id];
-  const initial = await first.write('/api/planner/meals', {
+  const initial = await first.write('POST', '/planner/meals', {
     date: '2026-10-05', slot: 'DINNER', recipeId: recipe.id, dinerIds, portionOverride: 4, newCookDate: '2026-10-05',
   });
-  await second.write('/api/planner/meals', {
+  await second.write('POST', '/planner/meals', {
     date: '2026-10-12', slot: 'DINNER', batchId: initial.batchId, dinerIds, portionOverride: 2,
   });
   await desktop.goto('/#shopping/2026-10-05/2026-10-11');
@@ -205,10 +192,10 @@ test('refresh reflects portion and recipe edits and drops ingredients after cook
   await refresh();
   await expect(pastaRow).toContainText('533.334 g');
 
-  await second.write(`/api/recipes/${recipe.id}`, {
+  await second.write('PUT', `/recipes/${recipe.id}`, {
     name: recipe.name, basePortions: 12, version: recipe.version,
     ingredients: [{ name: pasta, quantity: '600', unit: 'G' }],
-  }, 'PUT');
+  });
   await refresh();
   await expect(pastaRow).toContainText('400 g');
 
@@ -227,7 +214,7 @@ test('refresh reflects portion and recipe edits and drops ingredients after cook
 
 test('a quantity at home reduces what is left to buy and follows the plan', async ({ page, browser, baseURL }) => {
   await pairDevice(page);
-  const session = await shoppingSession(page, baseURL!);
+  const session = await apiSession(page, baseURL!);
   const { pasta, onion, grow } = await planPasta(session, '2027-05-03');
   await page.goto('/#shopping/2027-05-03/2027-05-09');
   const line = shoppingLine(page, pasta);
@@ -278,7 +265,7 @@ test('a quantity at home reduces what is left to buy and follows the plan', asyn
 
 test('a stale quantity at home is rejected and keeps the input', async ({ page, browser, baseURL }) => {
   await pairDevice(page);
-  const { pasta } = await planPasta(await shoppingSession(page, baseURL!), '2027-05-10');
+  const { pasta } = await planPasta(await apiSession(page, baseURL!), '2027-05-10');
   const partner = await browser.newPage({ baseURL });
   await pairDevice(partner);
   for (const parent of [page, partner]) await parent.goto('/#shopping/2027-05-10/2027-05-16');
@@ -307,7 +294,7 @@ test('a stale quantity at home is rejected and keeps the input', async ({ page, 
 
 test('unsaved input stays out of another date range', async ({ page, baseURL }) => {
   await pairDevice(page);
-  const { pasta } = await planPasta(await shoppingSession(page, baseURL!), '2027-05-17');
+  const { pasta } = await planPasta(await apiSession(page, baseURL!), '2027-05-17');
   await page.goto('/#shopping/2027-05-17/2027-05-23');
   const line = shoppingLine(page, pasta);
   await expectLine(line, '800 g', 'None', '800 g');
@@ -324,7 +311,7 @@ test('unsaved input stays out of another date range', async ({ page, baseURL }) 
 
 test('have enough credits the required quantity and later demand is left to buy', async ({ page, baseURL }) => {
   await pairDevice(page);
-  const { pasta, grow } = await planPasta(await shoppingSession(page, baseURL!), '2027-06-07');
+  const { pasta, grow } = await planPasta(await apiSession(page, baseURL!), '2027-06-07');
   await page.goto('/#shopping/2027-06-07/2027-06-13');
   const line = shoppingLine(page, pasta);
   const haveEnough = line.getByRole('button', { name: 'Have enough' });
@@ -340,7 +327,7 @@ test('have enough credits the required quantity and later demand is left to buy'
 
 test('have enough refuses a requirement that is no longer on screen', async ({ page, baseURL }) => {
   await pairDevice(page);
-  const { pasta, grow } = await planPasta(await shoppingSession(page, baseURL!), '2027-06-14');
+  const { pasta, grow } = await planPasta(await apiSession(page, baseURL!), '2027-06-14');
   await page.goto('/#shopping/2027-06-14/2027-06-20');
   const line = shoppingLine(page, pasta);
   await expectLine(line, '800 g', 'None', '800 g');
@@ -354,7 +341,7 @@ test('have enough refuses a requirement that is no longer on screen', async ({ p
 
 test('the shopping list fits a phone, a tablet, and a computer', async ({ page, baseURL }) => {
   await pairDevice(page);
-  const { pasta } = await planPasta(await shoppingSession(page, baseURL!), '2027-06-21');
+  const { pasta } = await planPasta(await apiSession(page, baseURL!), '2027-06-21');
   await page.goto('/#shopping/2027-06-21/2027-06-27');
   const line = shoppingLine(page, pasta);
   await openForm(line);
@@ -372,7 +359,7 @@ test('the shopping list fits a phone, a tablet, and a computer', async ({ page, 
 
 test('a tick is saved for both devices and follows the quantity to buy', async ({ page, browser, baseURL }) => {
   await pairDevice(page);
-  const { pasta, onion, cookFor } = await planPasta(await shoppingSession(page, baseURL!), '2027-07-05');
+  const { pasta, onion, cookFor } = await planPasta(await apiSession(page, baseURL!), '2027-07-05');
   const partner = await browser.newPage({ baseURL });
   await pairDevice(partner);
   for (const parent of [page, partner]) {
@@ -388,7 +375,7 @@ test('a tick is saved for both devices and follows the quantity to buy', async (
   await expectLine(shoppingLine(page, pasta), '800 g', 'None', '800 g');
 
   await expect(tickBox(partner, pasta)).not.toBeChecked();
-  await returnTo(partner);
+  await returnToPage(partner);
   await expect(tickBox(partner, pasta)).toBeChecked();
   await tickBox(partner, onion).click();
   await expect(tickBox(partner, onion)).not.toBeChecked();
@@ -414,7 +401,7 @@ test('a tick is saved for both devices and follows the quantity to buy', async (
 
 test('the quantity to buy is rounded up and a tick covers the rounded quantity', async ({ page, baseURL }) => {
   await pairDevice(page);
-  const { pasta, onion, cookFor } = await planPasta(await shoppingSession(page, baseURL!), '2027-09-13');
+  const { pasta, onion, cookFor } = await planPasta(await apiSession(page, baseURL!), '2027-09-13');
   await cookFor(7);
   await page.goto('/#shopping/2027-09-13/2027-09-19');
   await expectLine(shoppingLine(page, pasta), '466.667 g', 'None', '467 g');
@@ -437,14 +424,9 @@ function mutedColor(page: Page) {
   return page.getByRole('region', { name: 'Items to buy' }).getByRole('term').first().evaluate((term) => getComputedStyle(term).color);
 }
 
-/** Does what the browser does when the parent returns to the page. */
-function returnTo(page: Page) {
-  return page.evaluate(() => { window.dispatchEvent(new Event('visibilitychange')); });
-}
-
 test('a tick that the connection loses is reported and not shown as saved', async ({ page, baseURL }) => {
   await pairDevice(page);
-  const { pasta } = await planPasta(await shoppingSession(page, baseURL!), '2027-07-12');
+  const { pasta } = await planPasta(await apiSession(page, baseURL!), '2027-07-12');
   await page.goto('/#shopping/2027-07-12/2027-07-18');
   const line = shoppingLine(page, pasta);
   const box = tickBox(page, pasta);
@@ -490,7 +472,7 @@ test('a tick of an added item that the connection loses is reported', async ({ p
 
 test('open forms follow a section that the other parent changes', async ({ page, browser, baseURL }) => {
   await pairDevice(page);
-  const { pasta } = await planPasta(await shoppingSession(page, baseURL!), '2027-08-30');
+  const { pasta } = await planPasta(await apiSession(page, baseURL!), '2027-08-30');
   const partner = await browser.newPage({ baseURL });
   await pairDevice(partner);
   for (const parent of [page, partner]) await parent.goto('/#shopping/2027-08-30/2027-09-05');
@@ -506,11 +488,11 @@ test('open forms follow a section that the other parent changes', async ({ page,
   await line.getByRole('button', { name: 'Section' }).click();
   const dialog = page.getByRole('dialog', { name: 'Store section' });
   await expect(dialog.getByLabel('Section')).toHaveValue(`Dry ${pasta}`);
-  await returnTo(partner);
+  await returnToPage(partner);
   // A form that starts before the refresh ends is outdated, and the server refuses it.
   await expect(sectionGroup(partner, `Dry ${pasta}`)).toContainText(pasta);
   await saveSection(partner, pasta, `Pantry ${pasta}`);
-  await returnTo(page);
+  await returnToPage(page);
   await expect(dialog.getByLabel('Section')).toHaveValue(`Pantry ${pasta}`);
   await dialog.getByRole('button', { name: 'Save section' }).click();
   await expect(dialog).toBeHidden();
@@ -524,7 +506,7 @@ test('open forms follow a section that the other parent changes', async ({ page,
 
 test('a saved tick shows before a slow refresh of the list ends', async ({ page, baseURL }) => {
   await pairDevice(page);
-  const { pasta, onion } = await planPasta(await shoppingSession(page, baseURL!), '2027-08-16');
+  const { pasta, onion } = await planPasta(await apiSession(page, baseURL!), '2027-08-16');
   await page.goto('/#shopping/2027-08-16/2027-08-22');
   await expect(tickBox(page, pasta)).not.toBeChecked();
   await page.route('**/api/shopping?*', () => {});
@@ -539,7 +521,7 @@ test('a saved tick shows before a slow refresh of the list ends', async ({ page,
 
 test('an added item is edited, ticked, and removed, and the plan does not change it', async ({ page, browser, baseURL }) => {
   await pairDevice(page);
-  const { pasta, grow } = await planPasta(await shoppingSession(page, baseURL!), '2027-07-19');
+  const { pasta, grow } = await planPasta(await apiSession(page, baseURL!), '2027-07-19');
   const milk = `Milk ${pasta}`;
   const soap = `Dish soap ${pasta}`;
   await page.goto('/#shopping/2027-07-19/2027-07-25');
@@ -583,7 +565,7 @@ test('an added item is edited, ticked, and removed, and the plan does not change
   await partnerDialog.getByLabel('Quantity (optional)').fill('3');
   // The list refreshes behind the dialog, and the dialog keeps what was typed.
   await partner.context().unroute('**/api/shopping?*');
-  await returnTo(partner);
+  await returnToPage(partner);
   await expect(partner.locator('li').filter({ hasText: milk })).toContainText('2 l');
   await expect(partnerDialog.getByLabel('Quantity (optional)')).toHaveValue('3');
   await partnerDialog.getByRole('button', { name: 'Save item' }).click();
@@ -610,7 +592,7 @@ test('an added item is edited, ticked, and removed, and the plan does not change
 
 test('items are grouped by a section that later lists remember', async ({ page, baseURL }) => {
   await pairDevice(page);
-  const { pasta, onion } = await planPasta(await shoppingSession(page, baseURL!), '2027-07-26');
+  const { pasta, onion } = await planPasta(await apiSession(page, baseURL!), '2027-07-26');
   const vegetables = `Vegetables ${pasta}`;
   const dry = `Dry food ${pasta}`;
   await page.goto('/#shopping/2027-07-26/2027-08-01');
@@ -642,7 +624,7 @@ test('items are grouped by a section that later lists remember', async ({ page, 
 
 test('a new list is grouped by type of food, and a correction is remembered', async ({ page, baseURL }) => {
   await pairDevice(page);
-  const { pasta, onion, diced } = await planPasta(await shoppingSession(page, baseURL!), '2028-01-03');
+  const { pasta, onion, diced } = await planPasta(await apiSession(page, baseURL!), '2028-01-03');
   const soap = `Dish soap ${pasta}`;
   const headings = page.getByRole('region', { name: 'Items to buy' }).getByRole('heading', { level: 3 });
   await page.goto('/#shopping/2028-01-03/2028-01-09');
@@ -669,7 +651,7 @@ test('a new list is grouped by type of food, and a correction is remembered', as
 test('an item is easy to tick on a phone', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await pairDevice(page);
-  const { pasta } = await planPasta(await shoppingSession(page, baseURL!), '2027-08-09');
+  const { pasta } = await planPasta(await apiSession(page, baseURL!), '2027-08-09');
   await page.goto('/#shopping/2027-08-09/2027-08-15');
   await page.getByRole('button', { name: 'Add item' }).click();
   const soap = `Dish soap ${pasta}`;

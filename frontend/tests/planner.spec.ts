@@ -1,5 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test';
-import { chooseOption, chooseRecipe, confirmRemoval, household, pairDevice, phoneScreen } from './fixtures';
+import { apiSession, chooseOption, chooseRecipe, confirmRemoval, pairDevice, phoneScreen, returnToPage } from './fixtures';
 
 test('show an empty week and navigate across New Year on desktop and mobile', async ({ browser, baseURL }) => {
   for (const device of [{}, devices['Pixel 7']]) {
@@ -32,24 +32,16 @@ function slot(page: Page, day: string, meal: 'Lunch' | 'Dinner') {
 }
 
 async function seedPlanner(page: Page, origin: string, tag = String(Date.now())) {
-  await expect(page.getByRole('heading', { name: household })).toBeVisible();
-  const session = await page.request.get('/api/session');
-  const { csrfToken } = await session.json();
-  const headers = { Origin: origin, 'X-CSRF-Token': csrfToken };
+  const { write } = await apiSession(page, origin);
   const adults = [`Alex ${tag}`, `Sam ${tag}`];
   const kids = [`Lou ${tag}`, `Ari ${tag}`];
   for (const [name, role] of [...adults.map((name) => [name, 'ADULT']), ...kids.map((name) => [name, 'CHILD'])]) {
-    const response = await page.request.post('/api/members', { headers, data: { name, role } });
-    expect(response.status()).toBe(201);
+    await write('POST', '/members', { name, role });
   }
   const bolognese = `Planner bolognese ${tag}`;
   const pasta = `Planner pasta ${tag}`;
   for (const name of [bolognese, pasta]) {
-    const response = await page.request.post('/api/recipes', {
-      headers,
-      data: { name, basePortions: 12, ingredients: [{ name: 'Pasta', quantity: '800', unit: 'G' }] },
-    });
-    expect(response.status()).toBe(201);
+    await write('POST', '/recipes', { name, basePortions: 12, ingredients: [{ name: 'Pasta', quantity: '800', unit: 'G' }] });
   }
   return { adults, kids, bolognese, pasta };
 }
@@ -287,7 +279,7 @@ test('two devices share the same week and a stale editor cannot overwrite a newe
   await editor.getByRole('button', { name: 'Save meal' }).click();
   await expect(meal(phone)).toContainText('3 portions');
   // The week refreshes behind the dialog when the user returns to the page, and the dialog keeps what was typed.
-  await desktop.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await returnToPage(desktop);
   await expect(desktop.locator('li').filter({ hasText: bolognese })).toContainText('3 portions');
   await expect(desktopEditor.getByRole('textbox', { name: 'Portions' })).toHaveValue('4');
   await desktopEditor.getByRole('button', { name: 'Save meal' }).click();
