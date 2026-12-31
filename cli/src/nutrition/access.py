@@ -129,6 +129,15 @@ def read_token(folder):
     return Secret(token)
 
 
+def load_access(environ):
+    """The settings and the saved token. Refuses if the program is not paired."""
+    settings = load_settings(environ)
+    token = read_token(config_folder(environ))
+    if token is None:
+        raise AccessRefused("This program is not paired. Run nutrition pair with a key from the Household page.")
+    return settings, token
+
+
 _PAIR_AFRESH = f"Delete it, remove '{DEVICE_NAME}' on the Household page, then run nutrition pair."
 
 

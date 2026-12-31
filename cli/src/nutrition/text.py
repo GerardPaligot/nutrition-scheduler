@@ -10,8 +10,12 @@ UNITS = {"COUNT": "", "G": " g", "KG": " kg", "ML": " ml", "L": " l"}
 
 def clean(text):
     """One line without characters that could control the terminal or hide text."""
-    spaced = re.sub("[\r\n\t\u2028\u2029]+", " ", text)
-    return "".join(letter for letter in spaced if unicodedata.category(letter) not in ("Cc", "Cf", "Cs"))
+    return without_hidden(re.sub("[\r\n\t\u2028\u2029]+", " ", text))
+
+
+def without_hidden(text, kept=""):
+    """The text without control and hidden characters, except those in `kept`."""
+    return "".join(letter for letter in text if letter in kept or unicodedata.category(letter) not in ("Cc", "Cf", "Cs"))
 
 
 def day(value):

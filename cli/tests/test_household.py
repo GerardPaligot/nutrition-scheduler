@@ -5,7 +5,7 @@ from unittest import mock
 from fake_server import CSRF, TOKEN, FakeServer, response
 from nutrition.access import Secret
 from nutrition.api import Api
-from nutrition.errors import BadAnswer, Conflict, NoSingleMatch, NutritionError, UsageProblem
+from nutrition.errors import BadAnswer, Conflict, NoSingleMatch, NutritionError, ReadOnly, UsageProblem
 from nutrition.household import AUTO, EVERYONE, Household
 
 DAY = "2031-01-07"
@@ -437,6 +437,35 @@ class ShoppingTest(HouseholdTest):
         self.refuses(BadAnswer, self.household.remove_item, "milk")
         self.server.answer("PUT", "/api/shopping/items/7/tick", self.milk)
         self.household.tick("milk", True)
+
+
+class ReadOnlyTest(HouseholdTest):
+    reads = {"week", "batches", "all_batches", "recipes", "recipe", "recipes_lately", "members", "shopping"}
+
+    def test_every_change_is_refused_before_it_is_sent(self):
+        self.household = Household(Api(self.server.address, "https://meals.example.com", Secret(TOKEN), read_only=True))
+        self.server.answer("GET", "/api/planner", {"weekStart": "2031-01-06", "today": DAY, "meals": [meal()]})
+        self.server.answer("GET", "/api/shopping", shopping([line(1, "Flour")], [item(7, "Milk")]))
+        draft = {name: SOUP[name] for name in ("name", "basePortions", "ingredients", "steps")}
+        changes = {
+            "add_meal": lambda do: do(DAY, "dinner", EVERYONE, recipe="Rice"),
+            "edit_meal": lambda do: do(DAY, "dinner", slot="lunch"),
+            "remove_meal": lambda do: do(DAY, "dinner"),
+            "edit_batch": lambda do: do("20", portions=4),
+            "cook_batch": lambda do: do("20", DAY, 4),
+            "remove_batch": lambda do: do("20"),
+            "add_recipe": lambda do: do(draft),
+            "edit_recipe": lambda do: do("3", SOUP),
+            "add_item": lambda do: do("Soap"),
+            "edit_item": lambda do: do("Milk", name="Oat milk"),
+            "remove_item": lambda do: do("Milk"),
+            "tick": lambda do: do("Flour", True),
+            "set_at_home": lambda do: do("Flour", None),
+        }
+        self.assertEqual(changes.keys() | self.reads, {name for name in vars(Household) if not name.startswith("_")})
+        for name, change in changes.items():
+            with self.subTest(name):
+                self.refuses(ReadOnly, change, getattr(self.household, name))
 
 
 if __name__ == "__main__":

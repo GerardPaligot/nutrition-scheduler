@@ -18,6 +18,10 @@ class UsageProblem(NutritionError):
     exit_code = 2
 
 
+class ReadOnly(UsageProblem):
+    """A change was asked of a program that may only read. Nothing was sent."""
+
+
 class AccessRefused(NutritionError):
     exit_code = 3
 
