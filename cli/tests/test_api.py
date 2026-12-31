@@ -10,8 +10,8 @@ from fake_server import CSRF, SESSION, TOKEN, FakeServer, response
 from nutrition import api as api_module
 from nutrition.access import Secret
 from nutrition.api import MEMBER, Api, checked, is_public
-from nutrition.errors import (AccessRefused, BadAnswer, Conflict, NoSingleMatch, NotPaired, NutritionError, Uncertain,
-                              Unreachable, UsageProblem)
+from nutrition.errors import (AccessRefused, BadAnswer, Conflict, NoSingleMatch, NotPaired, NutritionError, ReadOnly,
+                              Uncertain, Unreachable, UsageProblem)
 
 ORIGIN = "https://meals.example.com"
 KEY = "ABCDE23456"
@@ -85,6 +85,18 @@ class RequestTest(ApiTest):
     def test_invalid_text_is_refused_before_it_is_sent(self):
         self.fails(UsageProblem, self.api.write, "PUT", "/api/members/1", MEMBER, {"name": "\udcff"})
         self.assertEqual(self.server.sent(), [])
+
+    def test_a_read_only_program_sends_no_change(self):
+        self.server.answer("GET", "/api/members/1", ALEX)
+        self.server.answer("PUT", "/api/members/1", ALEX)
+        self.server.answer("POST", "/api/pair", SESSION, headers=[("Set-Cookie", f"nutrition_device={TOKEN}; Path=/api")])
+        api = self.connect(read_only=True)
+        self.assertEqual(self.read(api), ALEX)
+        api.session()
+        self.server.requests.clear()
+        self.assertEqual(self.fails(ReadOnly, self.change, api).exit_code, 2)
+        self.fails(ReadOnly, api.offer_key, Secret(KEY))
+        self.assertEqual(self.server.requests, [])
 
 
 class ConnectionTest(ApiTest):

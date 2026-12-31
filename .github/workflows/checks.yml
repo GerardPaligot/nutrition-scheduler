@@ -157,6 +157,13 @@ jobs:
           PYTHONPATH: cli/src
       - name: Build
         run: python3 cli/build.py && cli/dist/nutrition --help
+      # Only now, because the steps above prove that the other commands do not need these packages.
+      - name: Install the packages of the MCP server
+        run: python3 -m pip install --require-hashes -r cli/requirements-mcp.txt
+      - name: Run MCP server tests
+        run: python3 -m unittest discover -s cli/tests -p mcp_test.py
+        env:
+          PYTHONPATH: cli/src
 
   smoke:
     if: github.event_name == 'pull_request'
@@ -178,6 +185,12 @@ jobs:
       - name: Install Chromium
         working-directory: frontend
         run: npx playwright install --with-deps chromium
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install the packages of the MCP server
+        run: python3 -m pip install --require-hashes -r cli/requirements-mcp.txt
       - name: Run smoke test
         run: ./ops/smoke.sh
       - name: Upload Playwright traces

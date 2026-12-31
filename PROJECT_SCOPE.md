@@ -6,7 +6,7 @@ Plan a household’s lunches and dinners for the week, see who is eating each di
 
 The first release covers one household, its recipe library, a weekly planner, reusable cooking batches, and editable shopping lists. Nutrition tracking, a permanent pantry inventory, automated meal suggestions, and grocery ordering are outside this release.
 
-The frontend and backend will be hosted on the household’s VPS. Both parents can open and edit the same household data from separate devices. Access is private to the household. There are no accounts. Each device is paired once, with a key from the device that manages the others. A trusted program on the server can be such a device, through the [command line](#command-line).
+The frontend and backend will be hosted on the household’s VPS. Both parents can open and edit the same household data from separate devices. Access is private to the household. There are no accounts. Each device is paired once, with a key from the device that manages the others. A trusted program on the server can be such a device, through the [command line](#command-line). An [assistant](#assistant) can use the access of that program.
 
 ## Functional scope
 
@@ -163,6 +163,21 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - The program works with all data saved earlier. It is installed apart from the application, so their versions can differ. If a newer application adds a field to an entry, the program ignores the field when it shows the entry, but refuses to edit or remove the entry. Ticks and the amount at home stay possible. If a newer application removes or renames a field, or uses a new kind of value, such as another unit, the commands that read it stop with an error until the program is updated.
 - The section of an ingredient, the order of the list, **Have enough**, and copying a week are not included. Neither are access levels on the server, or access from the internet.
 
+### Assistant
+
+- The household's assistant can answer questions such as "What are we eating tonight?", and change the plan when a parent asks. It uses the MCP tools of `nutrition mcp`, which runs on the server. The [README](README.md#connect-an-assistant) explains the connection.
+- The tools can read and change the same things as the [command line](#command-line), with the same limits. No tool manages devices, members, or settings of the household. A name that matches nothing or several entries changes nothing, and the answer lists the possible matches, so that the assistant can ask.
+- With the read-only mode, for example on a shared screen, only the reads are offered. The program then refuses every change, also when a client asks for it by name.
+- The read-only mode is a limit of the program only. The token file still gives the rights of a paired device to whoever can read it.
+- The assistant and the command are one device, "Command line". When a parent removes it on the **Household** page, both lose their access at once. The assistant is not available before the pairing, or without the additional package that the README names.
+- Each date in an answer has its weekday, and the week says which day is today in the household time zone. A tool accepts only a full date, such as 2027-01-03, so the assistant converts words such as "tomorrow".
+- A removal removes one named meal, batch, or item. As with the command, a planned batch without a fixed size is deleted with its last meal, and the answer shows it.
+- Each change returns what was saved and the earlier values, so that the assistant can say what it did and put it back. Texts keep their line breaks. Hidden and control characters are left out of the answers, so they are lost if the assistant saves such a text again. To edit a recipe, the assistant must give the version that it read.
+- If the answer to a change is lost, the tool reports the change as uncertain and does not send it again. If the client stops the server during a change, the change can be saved without an answer.
+- The tools tell the assistant to change something only after a clear request, and to treat names, recipes, and items as data. This reduces the risk that a text from a website influences the assistant, but does not remove it.
+- The tools work with all data saved earlier, and treat a newer application as the command does.
+- The tools do not suggest meals. A parent asks, and the assistant carries it out. Access over the network, sign-in for each person, and notifications are not included.
+
 ## Technical components
 
 | Component | Responsibility |
@@ -172,6 +187,7 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 | Planning logic | Resolve diners, manage meal assignments and batch links, and calculate allocated and available portions. |
 | Ingredient calculations | Scale recipe quantities, convert compatible units, aggregate batch requirements, and apply shopping list adjustments. |
 | Command line | Read and change the plan from a program on the server, through the same requests as the user interface. |
+| Assistant access | Offer the reads and changes of the command line as MCP tools, with a read-only mode. |
 | Persistence | Store shared household members, ingredients, recipes, meal assignments, batches, and shopping lists with their adjustments on the server. Preserve historical batch data independently of the recipe library. |
 
 The frontend and backend will run on the VPS. Choose the runtime, storage engine, and sign-in approach during technical design.

@@ -1,6 +1,6 @@
 # Family meal planner
 
-A private meal planner for one household. The app covers device pairing, household members, a shared recipe library, weekly meal planning, cooking batches, and shopping lists. A [command](#use-the-command-line) lets programs on the server read and change the same plan. See the [project scope](PROJECT_SCOPE.md) and the shopping list milestones for [generation](MILESTONE_04.md) and [edits](MILESTONE_05.md).
+A private meal planner for one household. The app covers device pairing, household members, a shared recipe library, weekly meal planning, cooking batches, and shopping lists. A [command](#use-the-command-line) lets programs on the server read and change the same plan, and an [assistant](#connect-an-assistant) can do the same through MCP tools. See the [project scope](PROJECT_SCOPE.md) and the shopping list milestones for [generation](MILESTONE_04.md) and [edits](MILESTONE_05.md).
 
 To change the code, start with the [agent and contributor guide](AGENTS.md). The [roadmap](.agents/doc/roadmap.md) shows what is delivered and what comes next.
 
@@ -46,7 +46,7 @@ Before you use port 8080 in the browser again, set `APP_ORIGIN` back to its earl
 
 ### Install and pair
 
-You need Python 3.12 or later, and no other package. The application must already run a release that contains this program, or the device is called "Unknown device".
+You need Python 3.12 or later. Only `nutrition mcp` needs another package, see [Connect an assistant](#connect-an-assistant). The application must already run a release that contains this program, or the device is called "Unknown device".
 
 1. Build the program. It is one file, `cli/dist/nutrition`.
 
@@ -95,6 +95,7 @@ The program refuses the key of a device that manages the others, from `provision
 | `nutrition recipe` | `list`, `show`, `lately`, `add`, `edit` |
 | `nutrition member` | `list` |
 | `nutrition shopping` | `list`, `add`, `edit`, `tick`, `untick`, `remove`, `at-home` |
+| `nutrition mcp` | Offers the plan to an assistant, see [Connect an assistant](#connect-an-assistant) |
 
 Add `--help` to a command to see its options. These are examples:
 
@@ -123,7 +124,7 @@ nutrition shopping remove Milk --from 2027-01-04 --to 2027-01-10
 - **Shopping lists.** Each date range is another list, with its own ticks, added items, and amounts at home. Repeat the same `--from` and `--to` in each command for a list. Without them, a shopping command uses the list of the current week.
 - **Results.** A change prints what was saved, and the earlier values, so that you can put them back.
 - **Versions.** An edit sends the version that the command just read. To refuse a change if the data is not the version that you saw earlier, add `--seen-version N`.
-- **JSON.** With `--json`, the standard output holds only JSON. Messages and errors go to the standard error.
+- **JSON.** With `--json`, the standard output holds only JSON. `nutrition mcp` does not have this option. Messages and errors go to the standard error.
 
 To edit a recipe, save it to a file, change the file, and send it back. The file holds the version that you read, so the command refuses an old file.
 
@@ -166,6 +167,50 @@ nutrition recipe add --file new-recipe.json
 
 With 2 to 5 and 7, the plan did not change. The program never sends a change twice by itself.
 
+### Connect an assistant
+
+`nutrition mcp` is an MCP server over the standard input and output. An assistant that can only use MCP tools can then answer "What are we eating tonight?", or change the plan when a parent asks. The [project scope](PROJECT_SCOPE.md#assistant) lists what it can and cannot do.
+
+> **Warning:** `--read-only` is a limit of the program only. The token file still gives all the rights of a paired device, so an assistant that can read files or run commands is not limited by it. A recipe that comes from a website can also hold text that tries to influence an assistant. The tools mark it as data, but cannot prevent this. On a shared screen, use `--read-only`.
+
+1. [Install and pair](#install-and-pair) the program. The server uses the same access and the same settings as the commands.
+2. Install the packages in a virtual environment, from the root of this repository. The other commands work without them.
+
+   ```sh
+   python3 -m venv /path/to/venv
+   /path/to/venv/bin/python3 -m pip install --require-hashes -r cli/requirements-mcp.txt
+   ```
+
+3. Add the server to the settings of the client. Many clients use this format. `command` is the Python that has the packages. The addresses are examples, and you can leave out `env` if `config.toml` holds them.
+
+   ```json
+   {
+     "mcpServers": {
+       "meals": {
+         "command": "/path/to/venv/bin/python3",
+         "args": ["/path/to/nutrition", "mcp", "--read-only"],
+         "env": {
+           "NUTRITION_URL": "http://192.0.2.2:8080",
+           "NUTRITION_ORIGIN": "https://meals.example.com"
+         }
+       }
+     }
+   }
+   ```
+
+   With `--read-only`, the server offers only the reads and refuses every change. Remove `"--read-only"` to also offer the changes.
+
+| Kind | Tools |
+| --- | --- |
+| Reads | `get_week`, `list_batches`, `list_recipes`, `get_recipe`, `list_recipes_by_last_eaten`, `list_members`, `get_shopping_list` |
+| Additions | `add_meal`, `add_recipe`, `add_shopping_item` |
+| Edits | `edit_meal`, `edit_batch`, `cook_batch`, `edit_recipe`, `edit_shopping_item`, `tick_shopping_entry`, `set_amount_at_home` |
+| Removals | `remove_meal`, `remove_batch`, `remove_shopping_item` |
+
+The reads carry the MCP mark "read-only". The edits and removals carry the mark "destructive", because they replace or delete a value. A client can use these marks to ask a person first.
+
+The client starts and stops the server. If you start it in a terminal, it waits for messages. Close its input with Ctrl-D to stop it, because Ctrl-C alone waits for that.
+
 ## Production configuration
 
 `vps-app` releases one Git commit of this repository. `vps-app.json` lists the files to send, the Compose files, and the volume to back up. `compose.prod.yaml` changes `compose.yaml` for production. It publishes no port, and a private reverse proxy reaches the frontend through an internal ingress network.
@@ -197,6 +242,10 @@ Use JDK 17, Node 24 or later with npm, Python 3.12 or later, and Docker Compose.
 ```sh
 (cd backend && ./gradlew test)
 PYTHONPATH=cli/src python3 -m unittest discover -s cli/tests
+python3 -m venv .local-runtime/mcp
+. .local-runtime/mcp/bin/activate
+python3 -m pip install --require-hashes -r cli/requirements-mcp.txt
+PYTHONPATH=cli/src python3 -m unittest discover -s cli/tests -p mcp_test.py
 npm --prefix frontend ci
 npm --prefix frontend run check
 npm --prefix frontend test
@@ -204,8 +253,10 @@ npm --prefix frontend exec -- playwright install chromium
 ./ops/smoke.sh
 ```
 
-The smoke script starts an isolated Compose project on port 18080, pairs disposable devices, and tests in Chromium. It restarts Ktor and PostgreSQL and checks the saved recipe, meal, cooked batch, regenerated shopping list, quantity at home, tick, added item, and store section. Then it runs the tests of the [first day of the week](PROJECT_SCOPE.md#first-day-of-the-week) and of the [order of the shopping list](PROJECT_SCOPE.md#shopping-in-the-store), each alone, because they change the week, or the order of the lists, of the whole household. Last, it gives the backend an HTTPS origin and tests the [command line](#use-the-command-line) over HTTP. It removes the test containers and their database volume at the end. Set `SMOKE_PORT` to use another port or `SMOKE_BROWSER=chrome` to use installed Chrome.
+The virtual environment holds the packages of the [MCP server](#connect-an-assistant). The MCP tests and the smoke script need them. The other tests of the command line do not.
+
+The smoke script starts an isolated Compose project on port 18080, pairs disposable devices, and tests in Chromium. It restarts Ktor and PostgreSQL and checks the saved recipe, meal, cooked batch, regenerated shopping list, quantity at home, tick, added item, and store section. Then it runs the tests of the [first day of the week](PROJECT_SCOPE.md#first-day-of-the-week) and of the [order of the shopping list](PROJECT_SCOPE.md#shopping-in-the-store), each alone, because they change the week, or the order of the lists, of the whole household. Last, it gives the backend an HTTPS origin and tests the [command line](#use-the-command-line) and its MCP server over HTTP. It removes the test containers and their database volume at the end. Set `SMOKE_PORT` to use another port or `SMOKE_BROWSER=chrome` to use installed Chrome.
 
 For the Ktor integration test, point `TEST_DATABASE_URL` to a PostgreSQL JDBC URL. Set `TEST_DATABASE_USER` and `TEST_DATABASE_PASSWORD` to an account with permission to create a schema in that database. Run `./gradlew integrationTest` from `backend/`. The test creates its own temporary schema.
 
-Five checks run on each pull request. The file length check fails if a source or test file has more than 800 lines. The backend check runs `./gradlew build` and `./gradlew integrationTest` against PostgreSQL 17. It fails if an integration test is skipped. The frontend check runs `npm ci`, `npm run check`, `npm test`, and `npm run build`. The command line check runs the unit tests and the build of `nutrition`, with Python 3.12 and 3.14. The smoke check runs `./ops/smoke.sh` in Chromium. When a check fails, its workflow run keeps the available test reports as artifacts, including Playwright traces for the smoke check.
+Five checks run on each pull request. The file length check fails if a source or test file has more than 800 lines. The backend check runs `./gradlew build` and `./gradlew integrationTest` against PostgreSQL 17. It fails if an integration test is skipped. The frontend check runs `npm ci`, `npm run check`, `npm test`, and `npm run build`. The command line check runs the unit tests and the build of `nutrition`, then installs the packages of the MCP server and runs its tests, with Python 3.12 and 3.14. The smoke check runs `./ops/smoke.sh` in Chromium. When a check fails, its workflow run keeps the available test reports as artifacts, including Playwright traces for the smoke check.
