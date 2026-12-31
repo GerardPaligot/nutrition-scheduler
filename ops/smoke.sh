@@ -2,6 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The last test needs this package, so its absence must not show only after several minutes.
+python3 -c 'import mcp_types' 2>/dev/null || {
+    echo "Install the packages of the MCP server first, in a virtual environment: python3 -m pip install -r cli/requirements-mcp.txt" >&2
+    exit 1
+}
+
 export APP_BIND_ADDRESS=127.0.0.1
 export APP_PORT="${SMOKE_PORT:-18080}"
 export APP_ORIGIN="http://127.0.0.1:$APP_PORT"
