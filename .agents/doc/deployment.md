@@ -91,6 +91,68 @@ Print a new link, and open it on the new managing device within ten minutes. The
 ssh "$target" docker exec nutrition-prod-backend-1 /app/bin/nutrition-scheduler manager-key
 ```
 
+## Install the command line
+
+The [`nutrition` command](../../README.md#use-the-command-line) is not part of a `vps-app` release. A release or a rollback of the application does not change it.
+
+1. [Release the application](#release-a-commit) first, with a commit that contains the command. An older release calls the device "Unknown device".
+2. Check that the VPS has Python 3.12 or later.
+
+   ```sh
+   ssh "$target" python3 --version
+   ```
+
+3. Build the program from the same commit, and copy it.
+
+   ```sh
+   python3 cli/build.py
+   ssh "$target" mkdir -p .local/bin
+   scp cli/dist/nutrition "$target":.local/bin/nutrition
+   ```
+
+4. On the VPS, write the [settings](../../README.md#install-and-pair) in `~/.config/nutrition/config.toml`. `address` is `http://`, then `INGRESS_FRONTEND_ADDRESS`, then `:8080`. `origin` is `APP_ORIGIN`. Do not commit these values. Set the mode of the file to 600, or the program refuses it.
+5. Create a key with **Pair a device** on the **Household** page. Run the command below and type the key. Never use a key from `manager-key`.
+
+   ```sh
+   ssh -t "$target" .local/bin/nutrition pair
+   ```
+
+6. Check that the **Household** page lists "Command line", and that a read works.
+
+   ```sh
+   ssh "$target" .local/bin/nutrition meal list
+   ```
+
+Whoever can read `~/.config/nutrition/token` on the VPS has the rights of a paired device. Install the program only for an account whose programs you trust. This also applies to an assistant with `nutrition mcp --read-only`, because the read-only mode is a limit of the program and not of the token.
+
+To update the program, repeat step 3. The pairing stays. Update it when it shows one of these messages after a release of the application:
+
+- "The application is newer than this program." appears before an edit or a removal, when the release added a field to that entry.
+- "The application gave an answer that this program does not understand." appears in every command that reads the changed data, when the release removed or renamed a field, or added a new kind of value, such as a unit.
+
+`nutrition mcp` also needs the packages of `cli/requirements-mcp.txt` in the Python that starts it. The VPS has no copy of this file, so copy it, then install the packages in a virtual environment. Do both again when an update of the program changes the file.
+
+```sh
+ssh "$target" mkdir -p .local/share/nutrition
+scp cli/requirements-mcp.txt "$target":.local/share/nutrition/requirements-mcp.txt
+ssh "$target" python3 -m venv .local/share/nutrition/venv
+ssh "$target" .local/share/nutrition/venv/bin/python3 -m pip install --require-hashes -r .local/share/nutrition/requirements-mcp.txt
+```
+
+The `command` of the client is then `.local/share/nutrition/venv/bin/python3` in the home folder, written as a full path. [Connect an assistant](../../README.md#connect-an-assistant) explains the other settings. A server that is running keeps its old code after an update of the program, until its client starts it again.
+
+To remove the program, first remove "Command line" on the **Household** page, which ends its access, and that of an assistant that uses it. Then delete the program and its folder.
+
+```sh
+ssh "$target" rm -r .local/bin/nutrition .config/nutrition
+```
+
+If you installed the packages of `nutrition mcp`, also delete their folder.
+
+```sh
+ssh "$target" rm -r .local/share/nutrition
+```
+
 ## Roll back
 
 A rollback starts the previous release. It does not change the data or the database schema, and it does not create a backup.

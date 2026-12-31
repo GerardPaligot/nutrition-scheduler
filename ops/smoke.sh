@@ -2,6 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The last test needs this package, so its absence must not show only after several minutes.
+python3 -c 'import mcp_types' 2>/dev/null || {
+    echo "Install the packages of the MCP server first, in a virtual environment: python3 -m pip install --require-hashes -r cli/requirements-mcp.txt" >&2
+    exit 1
+}
+
 export APP_BIND_ADDRESS=127.0.0.1
 export APP_PORT="${SMOKE_PORT:-18080}"
 export APP_ORIGIN="http://127.0.0.1:$APP_PORT"
@@ -69,3 +75,9 @@ wait_for_app
 SMOKE_RESTART_CHECK=1 npm --prefix frontend run smoke -- --reporter=line -g 'survives a restart'
 SMOKE_WEEK_START_CHECK=1 npm --prefix frontend run smoke -- --reporter=line week-start.spec.ts
 SMOKE_ORDER_CHECK=1 npm --prefix frontend run smoke -- --reporter=line shopping-order.spec.ts
+
+# The program connects over HTTP while the origin is HTTPS, as in production. Only the backend reads the new origin.
+APP_ORIGIN=https://meals.example.com "${compose[@]}" up --detach --no-deps backend
+wait_for_app
+link="$("${compose[@]}" exec -T backend /app/bin/nutrition-scheduler manager-key | grep '#pair/')"
+SMOKE_MANAGER_KEY="${link##*/}" SMOKE_PUBLIC_ORIGIN=https://meals.example.com python3 cli/tests/integration.py

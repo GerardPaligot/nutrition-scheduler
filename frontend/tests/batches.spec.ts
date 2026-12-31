@@ -1,18 +1,13 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
-import { apiSession, chooseOption, chooseRecipe, confirmRemoval, household, pairDevice } from './fixtures';
+import { apiSession, chooseOption, chooseRecipe, confirmRemoval, pairDevice, returnToPage } from './fixtures';
 
 async function seedBatch(page: Page, origin: string, tag = String(Date.now())) {
-  await expect(page.getByRole('heading', { name: household })).toBeVisible();
-  const { csrfToken } = await (await page.request.get('/api/session')).json();
-  const headers = { Origin: origin, 'X-CSRF-Token': csrfToken };
+  const { write } = await apiSession(page, origin);
   const name = `Batch bolognese ${tag}`;
   const member = `Diner ${tag}`;
-  const recipe = await page.request.post('/api/recipes', {
-    headers, data: { name, basePortions: 12, ingredients: [{ name: 'Pasta', quantity: '800', unit: 'G' }] },
-  });
-  expect(recipe.status()).toBe(201);
-  expect((await page.request.post('/api/members', { headers, data: { name: member, role: 'ADULT' } })).status()).toBe(201);
-  return { name, member, headers, recipe: await recipe.json() };
+  const recipe = await write('POST', '/recipes', { name, basePortions: 12, ingredients: [{ name: 'Pasta', quantity: '800', unit: 'G' }] });
+  await write('POST', '/members', { name: member, role: 'ADULT' });
+  return { write, name, member, recipe };
 }
 
 function mealSlot(page: Page, date: string, slot = 'Dinner') {
@@ -155,7 +150,7 @@ const emptyWeek = (page: Page) => page.getByText('No batches scheduled for this 
 /** Loads the shown week again, as a return to the page does. */
 async function refreshWeek(page: Page) {
   const refreshed = page.waitForResponse((response) => response.url().includes('/api/batches?week='));
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await returnToPage(page);
   await refreshed;
 }
 
@@ -272,7 +267,7 @@ test('a refused cooked yield keeps its message, and the card follows the latest 
 
 test('a cooked batch preserves its ingredients and supplies leftovers without a library recipe', async ({ page, baseURL }) => {
   await pairDevice(page);
-  const { name, member, headers, recipe } = await seedBatch(page, baseURL!);
+  const { write, name, member, recipe } = await seedBatch(page, baseURL!);
   await page.goto('/#planner/2026-06-01');
   let editor = await addServing(page, 'Monday, Jun 1', name, member, '4', 'Plan a new batch');
   await editor.getByRole('button', { name: 'Save meal' }).click();
@@ -292,10 +287,9 @@ test('a cooked batch preserves its ingredients and supplies leftovers without a 
   await card.getByRole('button', { name: 'Save cooked batch' }).click();
   await expect(card).toContainText('Cooked yield: 6 portions · 4 allocated · 2 unassigned');
 
-  expect((await page.request.put(`/api/recipes/${recipe.id}`, {
-    headers,
-    data: { name: name + ' revised', basePortions: 10, version: recipe.version, ingredients: [{ name: 'Pasta', quantity: '500', unit: 'G' }] },
-  })).status()).toBe(200);
+  await write('PUT', `/recipes/${recipe.id}`, {
+    name: name + ' revised', basePortions: 10, version: recipe.version, ingredients: [{ name: 'Pasta', quantity: '500', unit: 'G' }],
+  });
   await page.reload();
   await expect(card.getByRole('heading', { name: 'Recipe at cooking' })).toBeVisible();
   await expect(card.getByText('800 g Pasta', { exact: true })).toBeVisible();
