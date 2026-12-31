@@ -69,3 +69,9 @@ wait_for_app
 SMOKE_RESTART_CHECK=1 npm --prefix frontend run smoke -- --reporter=line -g 'survives a restart'
 SMOKE_WEEK_START_CHECK=1 npm --prefix frontend run smoke -- --reporter=line week-start.spec.ts
 SMOKE_ORDER_CHECK=1 npm --prefix frontend run smoke -- --reporter=line shopping-order.spec.ts
+
+# The program connects over HTTP while the origin is HTTPS, as in production. Only the backend reads the new origin.
+APP_ORIGIN=https://meals.example.com "${compose[@]}" up --detach --no-deps backend
+wait_for_app
+link="$("${compose[@]}" exec -T backend /app/bin/nutrition-scheduler manager-key | grep '#pair/')"
+SMOKE_MANAGER_KEY="${link##*/}" SMOKE_PUBLIC_ORIGIN=https://meals.example.com python3 cli/tests/integration.py
