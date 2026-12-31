@@ -9,8 +9,8 @@ from datetime import date
 from urllib.parse import urlencode, urlsplit
 
 from .access import KEY_LENGTH, TOKEN_PATTERN, Secret
-from .errors import (AccessRefused, BadAnswer, Conflict, NoSingleMatch, NotPaired, NutritionError, Uncertain, Unreachable,
-                     UsageProblem)
+from .errors import (AccessRefused, BadAnswer, Conflict, NoSingleMatch, NotPaired, NutritionError, ReadOnly, Uncertain,
+                     Unreachable, UsageProblem)
 
 CONNECT_SECONDS = 5
 ANSWER_LIMIT = 10_000_000
@@ -155,13 +155,14 @@ class _Answer:
 
 
 class Api:
-    def __init__(self, address, origin, token=None, timeout=30):
+    def __init__(self, address, origin, token=None, timeout=30, read_only=False):
         parts = urlsplit(address)
         self._host, self._port = parts.hostname, parts.port or 80
         self._origin = origin
         self._token = token
         self._csrf = None
         self._timeout = timeout
+        self._read_only = read_only
 
     def session(self):
         """Reads the session, which every change needs. Refuses a device that manages the others."""
@@ -223,6 +224,8 @@ class Api:
 
     def _change(self, method, path, success, body, query, headers, key=None):
         """Every way out of here after the connection is a success, a clear refusal, or Uncertain."""
+        if self._read_only:
+            raise ReadOnly("This server can only read the plan. Nothing was changed.")
         try:
             data = None if body is None else json.dumps(body, default=Secret.reveal, ensure_ascii=False).encode()
         except UnicodeEncodeError:

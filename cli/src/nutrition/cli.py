@@ -8,12 +8,11 @@ import re
 import sys
 
 from . import text
-from .access import config_folder, load_settings, pair, read_token
-from .api import Api, is_date
-from .errors import AccessRefused, NutritionError, UsageProblem
-from .household import AUTO, EVERYONE, KEEP, Household
+from .access import load_access, pair
+from .api import is_date
+from .errors import NutritionError, UsageProblem
+from .household import AUTO, EVERYONE, KEEP, PORTIONS_LIMIT, open_household
 
-PORTIONS_LIMIT = 2_147_483_647
 _AMOUNT_PATTERN = re.compile(r"([0-9]{1,9}(?:[.,][0-9]{1,6})?)\s*(g|kg|ml|l)?", re.IGNORECASE)
 
 EXIT_CODES = """exit codes:
@@ -134,6 +133,7 @@ def _changed(value, cleared):
 
 def _parser():
     main = Parser(prog="nutrition", description="Read and change the plan of the household.", epilog=EXIT_CODES, private=True)
+    main.set_defaults(serve=False)
     groups = main.add_subparsers(metavar="command", required=True)
 
     def group(name, about):
@@ -151,6 +151,11 @@ def _parser():
         return command(parent, name, about, run, show, changes=False)
 
     command(groups, "pair", "Pair this program, with a key from the standard input.", None, text.paired, private=True)
+
+    about = "Offer the plan as MCP tools, over the standard input and output, until the input closes."
+    parser = groups.add_parser("mcp", help=about, description=about, private=True)
+    parser.add_argument("--read-only", action="store_true", help="offer only the reads, and refuse every change")
+    parser.set_defaults(serve=True)
 
     # Meals
     meals = group("meal", "Meals of a week.")
@@ -272,13 +277,19 @@ def _parser():
 def _result(args):
     if args.run is None:
         return pair(os.environ, _ask_key)
-    settings = load_settings(os.environ)
-    token = read_token(config_folder(os.environ))
-    if token is None:
-        raise AccessRefused("This program is not paired. Run nutrition pair with a key from the Household page.")
-    api = Api(settings.address, settings.origin, token)
-    api.session()
-    return args.run(Household(api), args)
+    return args.run(open_household(os.environ), args)
+
+
+def _serve(args):
+    """Prints nothing, because the standard output carries the protocol."""
+    # A missing access must stop the start, and not only each call.
+    load_access(os.environ)
+    try:
+        from .mcp_server import serve
+    except ImportError:
+        raise UsageProblem("nutrition mcp needs version 2.3 of the Python package mcp. The other commands work without it.") from None
+    serve(os.environ, args.read_only)
+    return 0
 
 
 def _show(args, result):
@@ -313,7 +324,7 @@ def run(arguments):
             if stream is not None:
                 stream.reconfigure(errors="backslashreplace")
         args = _parser().parse_args(arguments)
-        return _show(args, _result(args))
+        return _serve(args) if args.serve else _show(args, _result(args))
     except NutritionError as problem:
         _report([problem.message, *(text.match(entry) for entry in problem.matches)])
         return problem.exit_code
