@@ -38,7 +38,7 @@ Run these commands from the repository root. The README lists the [tools to inst
 | Check the frontend types | `npm --prefix frontend run check` |
 | Run the frontend unit tests | `npm --prefix frontend test` |
 | Run the unit tests of the command line | `PYTHONPATH=cli/src python3 -m unittest discover -s cli/tests` |
-| Run the tests of the MCP server, after `python3 -m pip install -r cli/requirements-mcp.txt` in a virtual environment | `PYTHONPATH=cli/src python3 -m unittest discover -s cli/tests -p mcp_test.py` |
+| Run the tests of the MCP server, after `python3 -m pip install --require-hashes -r cli/requirements-mcp.txt` in a virtual environment | `PYTHONPATH=cli/src python3 -m unittest discover -s cli/tests -p mcp_test.py` |
 | Run the full browser smoke test | `./ops/smoke.sh` |
 
 ## Rules for every change

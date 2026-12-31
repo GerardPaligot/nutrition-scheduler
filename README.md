@@ -178,7 +178,7 @@ With 2 to 5 and 7, the plan did not change. The program never sends a change twi
 
    ```sh
    python3 -m venv /path/to/venv
-   /path/to/venv/bin/python3 -m pip install -r cli/requirements-mcp.txt
+   /path/to/venv/bin/python3 -m pip install --require-hashes -r cli/requirements-mcp.txt
    ```
 
 3. Add the server to the settings of the client. Many clients use this format. `command` is the Python that has the packages. The addresses are examples, and you can leave out `env` if `config.toml` holds them.
@@ -244,7 +244,7 @@ Use JDK 17, Node 24 or later with npm, Python 3.12 or later, and Docker Compose.
 PYTHONPATH=cli/src python3 -m unittest discover -s cli/tests
 python3 -m venv .local-runtime/mcp
 . .local-runtime/mcp/bin/activate
-python3 -m pip install -r cli/requirements-mcp.txt
+python3 -m pip install --require-hashes -r cli/requirements-mcp.txt
 PYTHONPATH=cli/src python3 -m unittest discover -s cli/tests -p mcp_test.py
 npm --prefix frontend ci
 npm --prefix frontend run check

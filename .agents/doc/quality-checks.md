@@ -105,7 +105,7 @@ They do not call the real API. If the API changes, the fake answers stay the sam
 
 - **Command:** `PYTHONPATH=cli/src python3 -m unittest discover -s cli/tests -p mcp_test.py`
 - **Working directory:** the repository root
-- **Prerequisites:** Python 3.12 or later, and `python3 -m pip install -r cli/requirements-mcp.txt` in a virtual environment. The [README](../../README.md#run-the-tests) has the commands.
+- **Prerequisites:** Python 3.12 or later, and `python3 -m pip install --require-hashes -r cli/requirements-mcp.txt` in a virtual environment. The [README](../../README.md#run-the-tests) has the commands.
 
 `mcp_test.py` has another name than the unit tests, so that they run without the packages and skip nothing. The tests connect an MCP client to the server, in the same process and to the packed program, with the same fake server as the unit tests. They cover the list of tools in both modes and its annotations, the request of every tool, both refusals of the read-only mode, wrong arguments, dates, names in French, each kind of failure, a change whose answer is lost, texts with hidden characters, a replaced or deleted token, and that no secret appears in an answer, a log, or a stream.
 
