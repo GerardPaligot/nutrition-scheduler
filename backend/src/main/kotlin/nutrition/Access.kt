@@ -102,9 +102,12 @@ private fun newPairingKey() = String(CharArray(KEY_LENGTH) { KEY_ALPHABET[random
 
 internal fun normalizeKey(key: String) = key.uppercase().filter { it in '0'..'9' || it in 'A'..'Z' }
 
-internal fun deviceName(userAgent: String?): String = listOf("iPhone", "iPad", "Android", "Macintosh", "Windows", "Linux")
-    .find { userAgent.orEmpty().contains(it) }
-    ?.replace("Macintosh", "Mac or iPad") ?: "Unknown device"
+internal fun deviceName(userAgent: String?): String = when {
+    userAgent.orEmpty().startsWith("nutrition-command/") -> "Command line"
+    else -> listOf("iPhone", "iPad", "Android", "Macintosh", "Windows", "Linux")
+        .find { userAgent.orEmpty().contains(it) }
+        ?.replace("Macintosh", "Mac or iPad") ?: "Unknown device"
+}
 
 internal suspend fun <T> Database.query(block: JdbcTransaction.() -> T): T =
     withContext(Dispatchers.IO) { transaction(this@query, statement = block) }

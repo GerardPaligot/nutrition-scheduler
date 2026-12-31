@@ -20,6 +20,7 @@ This application lets one household plan its lunches and dinners, schedule cooki
 | --- | --- |
 | `backend/` | Kotlin API with Ktor, and the PostgreSQL migrations |
 | `frontend/` | React interface in TypeScript, built with Vite, and the browser tests |
+| `cli/` | `nutrition` command in Python, for programs on the server, with its unit and integration tests |
 | `ops/` | nginx configuration, smoke test, and production configuration check |
 | `compose.yaml`, `compose.prod.yaml` | Services, and the changes to them for production |
 | `MILESTONE_*.md` | Detailed design of each delivered product step |
@@ -36,6 +37,7 @@ Run these commands from the repository root. The README lists the [tools to inst
 | Install the frontend dependencies | `npm --prefix frontend ci` |
 | Check the frontend types | `npm --prefix frontend run check` |
 | Run the frontend unit tests | `npm --prefix frontend test` |
+| Run the unit tests of the command line | `PYTHONPATH=cli/src python3 -m unittest discover -s cli/tests` |
 | Run the full browser smoke test | `./ops/smoke.sh` |
 
 ## Rules for every change

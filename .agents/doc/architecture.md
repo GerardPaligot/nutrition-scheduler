@@ -103,12 +103,32 @@ Only the backend calculates weeks from the household setting. `requireHousehold`
 - **Validate** in `Form` from [`fields.tsx`](../../frontend/src/components/fields.tsx). Base UI keeps the value of a select, a search field, or a number field in a hidden input, where a browser message is easy to miss. Report those problems with `check`.
 - **Ingredient quantities** use a text input, never `PortionsInput`. That field converts its value to a number.
 
+## Command line
+
+`nutrition` in [`cli/`](../../cli/) is a separate Python program without dependencies. It is a client of the API, like the browser. It is not a Compose service, and a release of the application does not contain it. [`cli/build.py`](../../cli/build.py) packs `cli/src` into one executable file, `cli/dist/nutrition`.
+
+| File in `cli/src/nutrition/` | Responsibility |
+| --- | --- |
+| [`cli.py`](../../cli/src/nutrition/cli.py) | Arguments, standard streams, and exit codes. No other module prints or reads `sys.argv`, and none imports it. |
+| [`household.py`](../../cli/src/nutrition/household.py) | `Household`: every read and change, with the earlier values of a change. It returns dicts and raises the errors of `errors.py`, so another program can use it. |
+| [`api.py`](../../cli/src/nutrition/api.py) | HTTP requests, the shapes of the answers, and the meaning of each failure. |
+| [`access.py`](../../cli/src/nutrition/access.py) | Settings, the token file, `Secret`, and pairing. |
+| [`names.py`](../../cli/src/nutrition/names.py) | Search by name. |
+| [`text.py`](../../cli/src/nutrition/text.py) | The lines for a person, and `clean`, which removes control characters. |
+| [`errors.py`](../../cli/src/nutrition/errors.py) | One exception for each exit code. |
+
+- **Connection.** The program connects to the internal address of the `frontend` service over HTTP, and sends the public `APP_ORIGIN` in the `Origin` header. It sets the cookie by hand, because a cookie store would not send a `Secure` cookie over HTTP. It refuses a public address, follows no redirect, and ignores proxy variables.
+- **Access.** The token is in `~/.config/nutrition/token` on the server, with mode 0600. The file does not hold the CSRF token. Each command reads that from `/api/session`.
+- **Limits.** The server knows no access levels. What the program refuses, such as the access of a managing device, only the program refuses. A new route is therefore open to anyone who can read the token.
+- **Uncertain changes.** After a change starts to leave, everything except a valid success or a clear refusal is `Uncertain`. Never add a retry.
+- **Other versions.** `checked` accepts an unknown field in a read and drops it. Before an edit or a removal, the entry is checked with `exact=True`, which refuses an unknown field. When you add a field to an answer that the program reads, add it to its shape in `api.py`. If you remove or rename one, the installed program stops working until it is updated.
+
 ## Data relationships
 
 The tables are defined by the [migrations](../../backend/src/main/resources/db/migration/).
 
 - A **household** has devices, pairing keys, members, ingredients, store sections, recipes, meal assignments, cooking batches, and shopping lists. It also has the order of its shopping lists, and the day on which its week starts, in `week_starts_on`. A device opens the planner. A member eats meals. The two are not linked.
-- A **device** is a browser that used a pairing key. The database stores a hash of its token, and its CSRF token. It stays paired until a managing device removes it, or until its cookie is 400 days old. Each page load renews the cookie.
+- A **device** is a browser or a program that used a pairing key. The database stores a hash of its token, and its CSRF token. It stays paired until a managing device removes it. A browser also loses its access when its cookie is 400 days old, and each page load renews the cookie. The token of a program does not end. `deviceName` in [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt) names the device from its user agent. The [`nutrition` program](#command-line) is "Command line".
 - A **pairing key** works once, for ten minutes. The database stores only its hash. A key from `provision` or `manager-key` pairs a managing device, which can pair and remove others. A key from the **Household** screen pairs a device that cannot.
 - A **recipe** has ordered ingredient lines and ordered steps. Each line refers to an ingredient in the household catalog. The catalog identifies an ingredient by its lowercase, Unicode-normalized name.
 - A **meal assignment** has a date, a slot, and one or more members as diners. It refers to either a recipe or a batch, never both. A check constraint in [`V6__cooking_batches.sql`](../../backend/src/main/resources/db/migration/V6__cooking_batches.sql) enforces this rule.
@@ -118,7 +138,7 @@ The tables are defined by the [migrations](../../backend/src/main/resources/db/m
 - A **store section** groups the items of a shopping list. Ingredients and added items refer to it. Like an ingredient, it is identified by its lowercase, Unicode-normalized name. The latest spelling replaces the earlier one, so that a parent can correct it. The section of an ingredient belongs to the catalog, so it applies to all lists. It is always a choice of a parent. Without one, `groupOf` recognizes the type from the name for each request, and nothing is stored. A later release can therefore recognize more names without a migration. The API sends the choice as `section` and the result as `group`. `groupNames` lists the groups: first those that a parent ordered, then the others in the default order. The frontend follows it.
 - The **order of the shopping lists** belongs to the household and is in two tables, from [`V13__shopping_order.sql`](../../backend/src/main/resources/db/migration/V13__shopping_order.sql). `shopping_group_order` has the position of each ordered group. `shopping_entry_order` has the position of an ingredient or an added item inside one group. An ingredient has one row for all its measurement families and lists. Both tables name a group by its lowercase, Unicode-normalized name, the `group_key`, because the fixed types have no row of their own.
 
-A row of `shopping_entry_order` counts only while its entry is in that group. `listOrder` compares them for each request, because a later release can recognize a name differently. A row with `at_end` belongs to an entry that changed group and that no parent moved since. The API returns these entries apart, as `order.atEnd`. The frontend shows the entries with a place first, then those without a row in alphabetical order, then those at the end. Any code that can change the group of an entry must call `lockOrder` first, and `placeAtEnd` when the group is another one.
+A row of `shopping_entry_order` counts only while its entry is in that group. `listOrder` compares them for each request, because a later release can recognize a name differently. A row with `at_end` belongs to an entry that changed group and that no parent moved since. The API returns these entries apart, as `order.atEnd`. The frontend shows the entries with a place first, then those without a row in alphabetical order, then those at the end. The API does not sort them, so this rule exists twice: in `sectionGroups` in [`shopping-model.ts`](../../frontend/src/scripts/shopping-model.ts), and in `_groups` in [`household.py`](../../cli/src/nutrition/household.py) for the command line. Change both together. Any code that can change the group of an entry must call `lockOrder` first, and `placeAtEnd` when the group is another one.
 
 The required quantities and the quantities to buy are not stored. The backend calculates them for each request. An entry whose ingredient is no longer required stays stored but does not appear.
 
@@ -171,7 +191,7 @@ Only `/api/health` and `/api/pair` do not call `requireHousehold`. The routes un
 
 Pass `write = true` to `requireHousehold` in every route that changes data. In [`Access.kt`](../../backend/src/main/kotlin/nutrition/Access.kt), this option requires the `Origin` header to equal `APP_ORIGIN` and the `X-CSRF-Token` header to equal the device's CSRF token. The backend returns 403 if either check fails.
 
-Pairing checks only the origin and the key, because the device has no CSRF token yet. In the frontend, `useSave` in [`data.ts`](../../frontend/src/data.ts) sends the session's `csrfToken` with each write.
+Pairing checks only the origin and the key, because the device has no CSRF token yet. In the frontend, `useSave` in [`data.ts`](../../frontend/src/data.ts) sends the session's `csrfToken` with each write. In the command line, `Api.write` in [`api.py`](../../cli/src/nutrition/api.py) does.
 
 ### Reject stale updates
 

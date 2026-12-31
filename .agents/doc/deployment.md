@@ -91,6 +91,51 @@ Print a new link, and open it on the new managing device within ten minutes. The
 ssh "$target" docker exec nutrition-prod-backend-1 /app/bin/nutrition-scheduler manager-key
 ```
 
+## Install the command line
+
+The [`nutrition` command](../../README.md#use-the-command-line) is not part of a `vps-app` release. A release or a rollback of the application does not change it.
+
+1. [Release the application](#release-a-commit) first, with a commit that contains the command. An older release calls the device "Unknown device".
+2. Check that the VPS has Python 3.12 or later.
+
+   ```sh
+   ssh "$target" python3 --version
+   ```
+
+3. Build the program from the same commit, and copy it.
+
+   ```sh
+   python3 cli/build.py
+   ssh "$target" mkdir -p .local/bin
+   scp cli/dist/nutrition "$target":.local/bin/nutrition
+   ```
+
+4. On the VPS, write the [settings](../../README.md#install-and-pair) in `~/.config/nutrition/config.toml`. `address` is `http://`, then `INGRESS_FRONTEND_ADDRESS`, then `:8080`. `origin` is `APP_ORIGIN`. Do not commit these values. Set the mode of the file to 600, or the program refuses it.
+5. Create a key with **Pair a device** on the **Household** page. Run the command below and type the key. Never use a key from `manager-key`.
+
+   ```sh
+   ssh -t "$target" .local/bin/nutrition pair
+   ```
+
+6. Check that the **Household** page lists "Command line", and that a read works.
+
+   ```sh
+   ssh "$target" .local/bin/nutrition meal list
+   ```
+
+Whoever can read `~/.config/nutrition/token` on the VPS has the rights of a paired device. Install the program only for an account whose programs you trust.
+
+To update the program, repeat step 3. The pairing stays. Update it when it shows one of these messages after a release of the application:
+
+- "The application is newer than this program." appears before an edit or a removal, when the release added a field to that entry.
+- "The application gave an answer that this program does not understand." appears in every command that reads the changed data, when the release removed or renamed a field, or added a new kind of value, such as a unit.
+
+To remove the program, first remove "Command line" on the **Household** page, which ends its access. Then delete the program and its folder.
+
+```sh
+ssh "$target" rm -r .local/bin/nutrition .config/nutrition
+```
+
 ## Roll back
 
 A rollback starts the previous release. It does not change the data or the database schema, and it does not create a backup.
