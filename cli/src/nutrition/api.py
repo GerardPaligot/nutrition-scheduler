@@ -11,6 +11,7 @@ from urllib.parse import urlencode, urlsplit
 from .access import KEY_LENGTH, TOKEN_PATTERN, Secret
 from .errors import (AccessRefused, BadAnswer, Conflict, NoSingleMatch, NotPaired, NutritionError, ReadOnly, Uncertain,
                      Unreachable, UsageProblem)
+from .text import UNITS
 
 CONNECT_SECONDS = 5
 ANSWER_LIMIT = 10_000_000
@@ -64,7 +65,7 @@ WHOLE = Value(lambda value: type(value) is int)
 FLAG = Value(lambda value: isinstance(value, bool))
 DATE = Value(is_date)
 SLOT = one_of("LUNCH", "DINNER")
-UNIT = one_of("COUNT", "G", "KG", "ML", "L")
+UNIT = one_of(*UNITS)
 
 SESSION = {"householdName": TEXT, "managesDevices": FLAG, "csrfToken": TEXT}
 MEMBER = {"id": WHOLE, "name": TEXT, "role": one_of("ADULT", "CHILD")}

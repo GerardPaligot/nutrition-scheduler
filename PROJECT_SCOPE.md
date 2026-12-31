@@ -172,7 +172,7 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - The assistant and the command are one device, "Command line". When a parent removes it on the **Household** page, both lose their access at once. The assistant is not available before the pairing, or without the additional package that the README names.
 - Each date in an answer has its weekday, and the week says which day is today in the household time zone. A tool accepts only a full date, such as 2027-01-03, so the assistant converts words such as "tomorrow".
 - A removal removes one named meal, batch, or item. As with the command, a planned batch without a fixed size is deleted with its last meal, and the answer shows it.
-- Each change returns what was saved and the earlier values, so that the assistant can say what it did and put it back. To edit a recipe, the assistant must give the version that it read.
+- Each change returns what was saved and the earlier values, so that the assistant can say what it did and put it back. Texts keep their line breaks. Hidden and control characters are left out of the answers, so they are lost if the assistant saves such a text again. To edit a recipe, the assistant must give the version that it read.
 - If the answer to a change is lost, the tool reports the change as uncertain and does not send it again. If the client stops the server during a change, the change can be saved without an answer.
 - The tools tell the assistant to change something only after a clear request, and to treat names, recipes, and items as data. This reduces the risk that a text from a website influences the assistant, but does not remove it.
 - The tools work with all data saved earlier, and treat a newer application as the command does.

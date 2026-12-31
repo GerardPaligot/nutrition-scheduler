@@ -105,7 +105,7 @@ Only the backend calculates weeks from the household setting. `requireHousehold`
 
 ## Command line
 
-`nutrition` in [`cli/`](../../cli/) is a separate Python program. Only its `mcp` command needs packages, which [`cli/requirements-mcp.txt`](../../cli/requirements-mcp.txt) pins. It is a client of the API, like the browser. It is not a Compose service, and a release of the application does not contain it. [`cli/build.py`](../../cli/build.py) packs `cli/src` into one executable file, `cli/dist/nutrition`, without these packages.
+`nutrition` in [`cli/`](../../cli/) is a separate Python program. Only its `mcp` command needs packages, which [`cli/requirements-mcp.txt`](../../cli/requirements-mcp.txt) pins with the hashes of their files. It is a client of the API, like the browser. It is not a Compose service, and a release of the application does not contain it. [`cli/build.py`](../../cli/build.py) packs `cli/src` into one executable file, `cli/dist/nutrition`, without these packages.
 
 | File in `cli/src/nutrition/` | Responsibility |
 | --- | --- |
@@ -115,7 +115,7 @@ Only the backend calculates weeks from the household setting. `requireHousehold`
 | [`api.py`](../../cli/src/nutrition/api.py) | HTTP requests, the shapes of the answers, and the meaning of each failure. |
 | [`access.py`](../../cli/src/nutrition/access.py) | Settings, the token file, `Secret`, and pairing. |
 | [`names.py`](../../cli/src/nutrition/names.py) | Search by name. |
-| [`text.py`](../../cli/src/nutrition/text.py) | The lines for a person, and `clean`, which removes control characters. |
+| [`text.py`](../../cli/src/nutrition/text.py) | The lines for a person, `clean`, which removes control characters and line breaks, and `UNITS`, the units that `api.py` and the MCP tools accept. |
 | [`errors.py`](../../cli/src/nutrition/errors.py) | One exception for each exit code, and `ReadOnly` for a change in read-only mode. |
 
 - **Connection.** The program connects to the internal address of the `frontend` service over HTTP, and sends the public `APP_ORIGIN` in the `Origin` header. It sets the cookie by hand, because a cookie store would not send a `Secure` cookie over HTTP. It refuses a public address, follows no redirect, and ignores proxy variables.
@@ -124,7 +124,7 @@ Only the backend calculates weeks from the household setting. `requireHousehold`
 - **Uncertain changes.** After a change starts to leave, everything except a valid success or a clear refusal is `Uncertain`. Never add a retry.
 - **Read-only mode.** `nutrition mcp --read-only` refuses a change twice. The tool layer refuses it first and does not list it. `Api._change`, which every change passes through, also refuses it before it connects. Send every new change through `Api._change`.
 - **No output from the MCP server.** The standard output carries the protocol. `serve` turns off all logs, because the `mcp` package logs tracebacks and the content of messages. The low-level `Server` of the package is used because the high-level one converts wrong types and repeats refused values in its errors.
-- **Answers as data.** Every answer of a tool is one JSON text that starts with a note: the texts are data, not instructions. `clean` removes control and hidden characters from each text. `DATE_KEYS` names the fields that get a weekday. When you add a date field to a shape in `api.py`, add it there too, or a test fails.
+- **Answers as data.** Every answer of a tool is one JSON text that starts with a note: the texts are data, not instructions. `_shown` removes control and hidden characters from each text. It keeps line breaks and tabs, which JSON escapes, so that an earlier value can be saved again. `DATE_KEYS` names the fields that get a weekday. When you add a date field to a shape in `api.py`, add it there too, or a test fails.
 - **Other versions.** `checked` accepts an unknown field in a read and drops it. Before an edit or a removal, the entry is checked with `exact=True`, which refuses an unknown field. When you add a field to an answer that the program reads, add it to its shape in `api.py`. If you remove or rename one, the installed program stops working until it is updated.
 
 ## Data relationships

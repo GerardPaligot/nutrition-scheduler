@@ -5,6 +5,7 @@ It prints and logs nothing, because the standard output carries the protocol and
 
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -93,7 +94,9 @@ def _flag(about):
 
 
 QUANTITY = _text('A number written as text, such as "1.5".')
-UNIT = {"type": "string", "enum": ["COUNT", "G", "KG", "ML", "L"], "description": "COUNT, G, KG, ML or L."}
+_UNITS = list(text.UNITS)
+UNIT_NAMES = f"{', '.join(_UNITS[:-1])} or {_UNITS[-1]}"
+UNIT = {"type": "string", "enum": _UNITS, "description": f"{UNIT_NAMES}."}
 SLOT = {"type": "string", "enum": ["lunch", "dinner"], "description": "lunch or dinner."}
 SEEN_VERSION = _number("The version that you read, a whole number. The change is refused if the entry has another version now.")
 RECIPE = _ref("The complete name of a recipe, or its ID written as text.")
@@ -117,7 +120,7 @@ RECIPE_CONTENT = {
         "items": {**_object({"name": _text("The name of the ingredient, a text."), "quantity": QUANTITY, "unit": UNIT},
                             ("name", "quantity", "unit")),
                   "description": "An object with name, quantity and unit."},
-        "description": 'All ingredients: a list of objects with name, quantity (a text, such as "1.5") and unit (COUNT, G, KG, ML or L).',
+        "description": f'All ingredients: a list of objects with name, quantity (a text, such as "1.5") and unit ({UNIT_NAMES}).',
     },
     "steps": {"type": "array", "items": _text("One step, a text."), "description": "All steps in their order: a list of texts."},
 }
@@ -125,7 +128,7 @@ RECIPE_CONTENT = {
 
 def _amount(about):
     return {**_object({"quantity": QUANTITY, "unit": UNIT}, ("quantity", "unit")),
-            "description": f'{about} An object with quantity (a text, such as "1.5") and unit (COUNT, G, KG, ML or L).'}
+            "description": f'{about} An object with quantity (a text, such as "1.5") and unit ({UNIT_NAMES}).'}
 
 
 def _either(args, name, flag, meaning, absent=None, required=False):
@@ -299,13 +302,16 @@ def _check(tool, args):
 # Answers
 
 def _shown(value, key=None):
-    """A copy for the assistant: clean texts, and each date with its weekday."""
+    """A copy for the assistant: texts without hidden characters, and each date with its weekday."""
     if isinstance(value, dict):
         return {name: _shown(entry, name) for name, entry in value.items()}
     if isinstance(value, list):
         return [_shown(entry) for entry in value]
     if isinstance(value, str):
-        return text.day(value) if key in DATE_KEYS and is_date(value) else text.clean(value)
+        if key in DATE_KEYS and is_date(value):
+            return text.day(value)
+        # JSON escapes these line breaks, so a text stays in its string and can be saved again as it was.
+        return text.without_hidden(re.sub("[\u2028\u2029]", "\n", value), kept="\r\n\t")
     return value
 
 
