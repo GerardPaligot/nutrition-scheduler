@@ -123,14 +123,16 @@ The [`nutrition` command](../../README.md#use-the-command-line) is not part of a
    ssh "$target" .local/bin/nutrition meal list
    ```
 
-Whoever can read `~/.config/nutrition/token` on the VPS has the rights of a paired device. Install the program only for an account whose programs you trust.
+Whoever can read `~/.config/nutrition/token` on the VPS has the rights of a paired device. Install the program only for an account whose programs you trust. This also applies to an assistant with `nutrition mcp --read-only`, because the read-only mode is a limit of the program and not of the token.
 
 To update the program, repeat step 3. The pairing stays. Update it when it shows one of these messages after a release of the application:
 
 - "The application is newer than this program." appears before an edit or a removal, when the release added a field to that entry.
 - "The application gave an answer that this program does not understand." appears in every command that reads the changed data, when the release removed or renamed a field, or added a new kind of value, such as a unit.
 
-To remove the program, first remove "Command line" on the **Household** page, which ends its access. Then delete the program and its folder.
+`nutrition mcp` also needs the packages of `cli/requirements-mcp.txt` in the Python that starts it. [Connect an assistant](../../README.md#connect-an-assistant) explains the installation. A server that is running keeps its old code after an update of the program, until its client starts it again. If the new commit changes `cli/requirements-mcp.txt`, install the packages again too.
+
+To remove the program, first remove "Command line" on the **Household** page, which ends its access, and that of an assistant that uses it. Then delete the program and its folder.
 
 ```sh
 ssh "$target" rm -r .local/bin/nutrition .config/nutrition
