@@ -296,9 +296,8 @@ internal fun Route.recipeRoutes(database: Database, web: WebAccess) {
         get("/{id}") {
             val access = call.requireHousehold(database, web)
             val id = call.resourceId()
-            val detail = database.query {
+            val detail = database.snapshot {
                 // Keep the header and ordered rows on the same snapshot during a concurrent edit.
-                exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
                 recipeDetail(access.householdId, id)
             }
             call.respond(detail)

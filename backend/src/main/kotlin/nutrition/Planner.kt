@@ -225,8 +225,7 @@ internal fun Route.plannerRoutes(database: Database, web: WebAccess, calendar: P
         val access = call.requireHousehold(database, web)
         val today = calendar.today()
         val start = calendar.weekStart(call.request.queryParameters["week"], today, access.weekStartsOn)
-        val meals = database.query {
-            exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        val meals = database.snapshot {
             plannedMeals(access.householdId, start)
         }
         call.respond(PlannedWeek(start.toString(), today.toString(), meals))

@@ -102,12 +102,31 @@ private fun newPairingKey() = String(CharArray(KEY_LENGTH) { KEY_ALPHABET[random
 
 internal fun normalizeKey(key: String) = key.uppercase().filter { it in '0'..'9' || it in 'A'..'Z' }
 
-internal fun deviceName(userAgent: String?): String = listOf("iPhone", "iPad", "Android", "Macintosh", "Windows", "Linux")
-    .find { userAgent.orEmpty().contains(it) }
-    ?.replace("Macintosh", "Mac or iPad") ?: "Unknown device"
+internal fun deviceName(userAgent: String?): String = when {
+    userAgent.orEmpty().startsWith("nutrition-command/") -> "Command line"
+    else -> listOf("iPhone", "iPad", "Android", "Macintosh", "Windows", "Linux")
+        .find { userAgent.orEmpty().contains(it) }
+        ?.replace("Macintosh", "Mac or iPad") ?: "Unknown device"
+}
 
 internal suspend fun <T> Database.query(block: JdbcTransaction.() -> T): T =
     withContext(Dispatchers.IO) { transaction(this@query, statement = block) }
+
+/**
+ * A transaction in which every read sees the same data, so that a concurrent edit cannot mix old and new rows.
+ * A function that takes it as its receiver runs only inside [Database.snapshot].
+ */
+internal class Snapshot private constructor() {
+    companion object {
+        suspend fun <T> run(database: Database, block: Snapshot.() -> T): T = database.query {
+            // PostgreSQL accepts this only before the first query. Exposed runs it again with the block after a conflict.
+            exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            Snapshot().block()
+        }
+    }
+}
+
+internal suspend fun <T> Database.snapshot(block: Snapshot.() -> T): T = Snapshot.run(this, block)
 
 internal fun provision(database: Database, args: List<String>): PairingKey {
     require(args.size == 1) { """Usage: provision "Household name"""" }

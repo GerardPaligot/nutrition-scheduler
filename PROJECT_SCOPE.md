@@ -6,7 +6,7 @@ Plan a household’s lunches and dinners for the week, see who is eating each di
 
 The first release covers one household, its recipe library, a weekly planner, reusable cooking batches, and editable shopping lists. Nutrition tracking, a permanent pantry inventory, automated meal suggestions, and grocery ordering are outside this release.
 
-The frontend and backend will be hosted on the household’s VPS. Both parents can open and edit the same household data from separate devices. Access is private to the household. There are no accounts. Each device is paired once, with a key from the device that manages the others.
+The frontend and backend will be hosted on the household’s VPS. Both parents can open and edit the same household data from separate devices. Access is private to the household. There are no accounts. Each device is paired once, with a key from the device that manages the others. A trusted program on the server can be such a device, through the [command line](#command-line).
 
 ## Functional scope
 
@@ -146,6 +146,23 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 - Names that differ only in capital letters are the same section. The latest spelling that a parent saves renames the section in all lists, for ingredients and added items. A section with the name of a type is that type, and the list always shows the spelling of the type.
 - Prices, several stores, an order for each store or device, moving an item to another group by dragging it, an order learned from the ticks, and use without a connection are not included.
 
+### Command line
+
+- The maintainer and trusted programs on the server can read and change the plan with the `nutrition` command, without a browser. The [README](README.md#use-the-command-line) explains the installation and the commands.
+- The program is paired like any other device, with a key from the **Household** page. It is called "Command line" there, and a parent can remove it. Every later command then says that the access is gone. Nothing is available before the pairing.
+- The program refuses the access of a device that manages the others. If it gets such a key, it saves nothing. The device already exists then, so a parent removes it on the **Household** page.
+- It can read a week of the planner, the batches, the recipes with their ingredients and steps, the members, the recipes not eaten lately, and the shopping list with its groups.
+- It can plan, edit, and remove meals, with or without a batch. It can edit planned batches, mark them as cooked, and delete them. It can add and edit recipes. On the shopping list, it can add, edit, tick, and remove items, tick ingredients, and set the amount of an ingredient at home.
+- It cannot pair or remove other devices, or change the members or the settings of the household. It cannot return the shopping list to its default order.
+- These limits exist only in the program. The server gives it the rights of any paired device, so whoever can read its token file can do what a parent can do on a paired device that does not manage the others.
+- A person can name a recipe, a member, or an entry of the shopping list. The name must be complete. Capital letters and accents do not matter, unless two names differ only by them. If no entry or several entries match, nothing changes and the program lists the possible matches.
+- The program never chooses a batch by itself. A meal gets a batch only when the command names one or plans a new one. This differs from the [meal dialog](#cooking-batches).
+- Each change shows what was saved and the earlier values. If another device changed the data since the program read it, nothing is overwritten and the program says so. The last tick of an added item wins, as in the interface.
+- The [deletion of empty batches](#cooking-batches) also applies. When a removed or moved meal was the last one of a planned batch without a fixed size, the program shows the batch that was deleted with it.
+- If the answer to a change is lost, for example after a timeout, the program does not send the change again. It asks the person to check the plan.
+- The program works with all data saved earlier. It is installed apart from the application, so their versions can differ. If a newer application adds a field to an entry, the program ignores the field when it shows the entry, but refuses to edit or remove the entry. Ticks and the amount at home stay possible. If a newer application removes or renames a field, or uses a new kind of value, such as another unit, the commands that read it stop with an error until the program is updated.
+- The section of an ingredient, the order of the list, **Have enough**, and copying a week are not included. Neither are access levels on the server, or access from the internet.
+
 ## Technical components
 
 | Component | Responsibility |
@@ -154,6 +171,7 @@ The frontend and backend will be hosted on the household’s VPS. Both parents c
 | Backend and access | Serve the frontend’s requests, enforce private household access, validate changes, and make saved updates available across devices. |
 | Planning logic | Resolve diners, manage meal assignments and batch links, and calculate allocated and available portions. |
 | Ingredient calculations | Scale recipe quantities, convert compatible units, aggregate batch requirements, and apply shopping list adjustments. |
+| Command line | Read and change the plan from a program on the server, through the same requests as the user interface. |
 | Persistence | Store shared household members, ingredients, recipes, meal assignments, batches, and shopping lists with their adjustments on the server. Preserve historical batch data independently of the recipe library. |
 
 The frontend and backend will run on the VPS. Choose the runtime, storage engine, and sign-in approach during technical design.
